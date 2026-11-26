@@ -1,0 +1,5 @@
+-r requirements.txt
+
+# Test tooling (pinned to the versions in the project venv).
+pytest==9.2.0
+pytest-asyncio==1.5.0

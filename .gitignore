@@ -1,0 +1,80 @@
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+.eggs/
+build/
+dist/
+pip-wheel-metadata/
+site-packages/
+
+# ---------------------------------------------------------------------------
+# Runtime artifacts (never commit the gateway database, logs or archives)
+# ---------------------------------------------------------------------------
+data/*.db*
+data/*.sqlite
+data/*.sqlite3
+data/.master.key
+logs/*.log
+logs/*.log.*
+*.pid
+.run/
+*.zip
+*.tar
+*.tar.gz
+SHA256SUMS
+
+# ---------------------------------------------------------------------------
+# Local secrets (deploy/env.sh and deploy/CREDENTIALS.md contain real keys)
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+deploy/env.sh
+deploy/CREDENTIALS.md
+*.pem
+*.key
+
+# ---------------------------------------------------------------------------
+# Bundled runtime / virtual environments
+# ---------------------------------------------------------------------------
+.runtimes/
+
+# ---------------------------------------------------------------------------
+# IDE / editors / OS
+# ---------------------------------------------------------------------------
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------------------------------------------------------------------------
+# Local secrets (never commit)
+# ---------------------------------------------------------------------------
+deploy/env.sh
+deploy/CREDENTIALS.md
+*.env
+!.env.example
+data/backups/

@@ -1,0 +1,35 @@
+# YanMen Unified Model Gateway - single-service compose file.
+#
+# Usage:
+#   export UI_USERNAME=admin
+#   export UI_PASSWORD='a-strong-passphrase'   # >= 12 chars, not "admin"
+#   docker compose up -d --build
+#
+# The :? interpolation below makes `docker compose up` fail fast when either
+# variable is unset instead of silently starting with an insecure default.
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mgateway:2.3.0
+    container_name: mgateway
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    # The image runs as uid:gid 10001:10001.  On Linux, make the bind mount
+    # writable by that uid first:
+    #   mkdir -p data && sudo chown -R 10001:10001 data
+    volumes:
+      - ./data:/data
+    environment:
+      GATEWAY_DB: /data/gateway.db
+      UI_USERNAME: "${UI_USERNAME:?UI_USERNAME must be set}"
+      UI_PASSWORD: "${UI_PASSWORD:?UI_PASSWORD must be set}"
+    # uvicorn's graceful shutdown window is 30s; leave a little headroom.
+    stop_grace_period: 35s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"

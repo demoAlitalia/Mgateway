@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "yanmen-gateway"
+version = "2.3.0"
+description = "YanMen unified model gateway - one endpoint for OpenAI & Anthropic protocols with credential pools, routing rules, fallbacks and observability"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.111.0",
+    "uvicorn[standard]>=0.30.0",
+    "httpx>=0.27.0",
+    "pydantic>=2.7.0",
+    "pyyaml>=6.0",
+    "cryptography>=42.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+[project.scripts]
+mgateway = "gateway.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["gateway"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"static/admin.html" = "gateway/static/admin.html"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "gateway",
+    "static",
+    "laya",
+    "tests",
+    "docs",
+    "deploy",
+    "main.py",
+    "pyproject.toml",
+    "requirements.txt",
+    "README.md",
+    "CHANGELOG.md",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

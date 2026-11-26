@@ -1,0 +1,105 @@
+"""Gateway configuration.
+
+All settings come from environment variables with sensible defaults,
+so the gateway can run with zero configuration for local development.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _env(name: str, default: str) -> str:
+    v = os.environ.get(name)
+    return v if v else default
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+
+
+@dataclass
+class Settings:
+    host: str = field(default_factory=lambda: _env("GATEWAY_HOST", "127.0.0.1"))
+    port: int = field(default_factory=lambda: _env_int("GATEWAY_PORT", 9000))
+    db_path: str = field(
+        default_factory=lambda: _env("GATEWAY_DB", str(Path(__file__).resolve().parent.parent / "data" / "gateway.db"))
+    )
+    # Admin console credentials (HTTP Basic)
+    admin_user: str = field(default_factory=lambda: _env("UI_USERNAME", "admin"))
+    admin_password: str = field(default_factory=lambda: _env("UI_PASSWORD", "admin"))
+    # Client-facing defaults
+    default_max_tokens: int = field(default_factory=lambda: _env_int("GATEWAY_DEFAULT_MAX_TOKENS", 4096))
+    # Truncation for stored request/response bodies in request_logs (bytes)
+    log_body_limit: int = field(default_factory=lambda: _env_int("GATEWAY_LOG_BODY_LIMIT", 16384))
+    # Off by default: prompts may contain PII/secrets. Enable explicitly when
+    # debugging; values are redacted before storage.
+    log_bodies: bool = field(
+        default_factory=lambda: _env("GATEWAY_LOG_BODIES", "0").lower() in ("1", "true", "yes", "on"))
+    # Upstream behaviour
+    upstream_connect_timeout: float = field(default_factory=lambda: float(_env("GATEWAY_CONNECT_TIMEOUT", "10")))
+    upstream_read_timeout: float = field(default_factory=lambda: float(_env("GATEWAY_READ_TIMEOUT", "300")))
+    max_fallback_hops: int = field(default_factory=lambda: _env_int("GATEWAY_MAX_FALLBACK_HOPS", 3))
+    # Credential pool cooldowns (seconds)
+    cooldown_429: int = field(default_factory=lambda: _env_int("GATEWAY_COOLDOWN_429", 60))
+    cooldown_5xx: int = field(default_factory=lambda: _env_int("GATEWAY_COOLDOWN_5XX", 30))
+    cooldown_auth: int = field(default_factory=lambda: _env_int("GATEWAY_COOLDOWN_AUTH", 1800))
+    # Request-level guard rails
+    request_deadline: int = field(default_factory=lambda: _env_int("GATEWAY_REQUEST_DEADLINE", 120))
+    max_body_bytes: int = field(default_factory=lambda: _env_int("GATEWAY_MAX_BODY_BYTES", 10 * 1024 * 1024))
+    max_credential_attempts: int = field(default_factory=lambda: _env_int("GATEWAY_MAX_CREDENTIAL_ATTEMPTS", 2))
+    enable_docs: bool = field(
+        default_factory=lambda: _env("GATEWAY_ENABLE_DOCS", "0").lower() in ("1", "true", "yes", "on"))
+    # Laya decision engine sidecar
+    laya_url: str = field(default_factory=lambda: _env("LAYA_URL", "http://127.0.0.1:9100"))
+    laya_api_key: str = field(default_factory=lambda: _env("LAYA_API_KEY", ""))
+
+    @property
+    def admin_credentials_valid(self) -> bool:
+        return bool(self.admin_user) and bool(self.admin_password)
+
+    def validate(self) -> list[str]:
+        """Return fatal configuration problems (empty list = ok).
+
+        Refusing to boot on a default/weak admin password is deliberate:
+        the console exposes every credential and request body in the system.
+        """
+        problems: list[str] = []
+        if not self.admin_user or not self.admin_password:
+            problems.append("UI_USERNAME / UI_PASSWORD must both be set")
+        else:
+            if self.admin_user.lower() == "admin" and self.admin_password == "admin":
+                problems.append("the default admin/admin console password is not allowed")
+            if len(self.admin_password) < 12:
+                problems.append("UI_PASSWORD must be at least 12 characters")
+        if not (1 <= self.port <= 65535):
+            problems.append(f"GATEWAY_PORT out of range: {self.port}")
+        if self.upstream_connect_timeout <= 0 or self.upstream_read_timeout <= 0:
+            problems.append("upstream timeouts must be positive")
+        if self.request_deadline <= 0:
+            problems.append("GATEWAY_REQUEST_DEADLINE must be positive")
+        if self.max_body_bytes <= 0:
+            problems.append("GATEWAY_MAX_BODY_BYTES must be positive")
+        if self.max_fallback_hops < 0:
+            problems.append("GATEWAY_MAX_FALLBACK_HOPS must be >= 0")
+        return problems
+
+
+_settings: Settings | None = None
+
+
+def get_settings() -> Settings:
+    global _settings
+    if _settings is None:
+        _settings = Settings()
+    return _settings
+
+
+def reset_settings() -> None:
+    """Used by tests to reload env-based settings."""
+    global _settings
+    _settings = None
