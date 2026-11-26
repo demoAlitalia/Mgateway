@@ -364,3 +364,26 @@ def test_compute_cost_prices_cache_tokens_separately():
     # 300 normal * 1e-6 + 600 * 1e-7 + 100 * 3e-6 + 100 * 2e-6
     expected = 300e-6 + 60e-6 + 300e-6 + 200e-6
     assert abs(compute_cost(model, usage) - expected) < 1e-9
+
+
+# ---------------------------------------------------------------------------
+# outbound URL policy
+# ---------------------------------------------------------------------------
+
+def test_outbound_url_policy_blocks_metadata_and_enforces_scheme():
+    from gateway.egress import validate_outbound_url
+
+    assert validate_outbound_url("http://169.254.169.254/latest") is not None
+    assert validate_outbound_url("ftp://example.com") is not None
+    assert validate_outbound_url("http://") is not None
+    assert validate_outbound_url("https://api.deepseek.com", allow_private=False) is None
+    assert validate_outbound_url("http://127.0.0.1:8080/v1", allow_private=True) is None
+    assert validate_outbound_url("http://127.0.0.1:8080/v1", allow_private=False) is not None
+
+
+def test_provider_creation_rejects_metadata_url(client):
+    r = client.post("/admin/providers", headers=_basic(), json={
+        "name": "ssrf", "protocol": "openai",
+        "api_base": "http://169.254.169.254/latest", "api_key": "x"})
+    assert r.status_code == 400
+    assert "metadata" in r.text

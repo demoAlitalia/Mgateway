@@ -52,6 +52,11 @@ class Settings:
     request_deadline: int = field(default_factory=lambda: _env_int("GATEWAY_REQUEST_DEADLINE", 120))
     max_body_bytes: int = field(default_factory=lambda: _env_int("GATEWAY_MAX_BODY_BYTES", 10 * 1024 * 1024))
     max_credential_attempts: int = field(default_factory=lambda: _env_int("GATEWAY_MAX_CREDENTIAL_ATTEMPTS", 2))
+    # Local deployments legitimately point at 127.0.0.1 upstreams; set to 0 when
+    # the gateway can reach a broader network.
+    allow_private_upstreams: bool = field(
+        default_factory=lambda: _env("GATEWAY_ALLOW_PRIVATE_UPSTREAMS", "1").lower()
+        in ("1", "true", "yes", "on"))
     enable_docs: bool = field(
         default_factory=lambda: _env("GATEWAY_ENABLE_DOCS", "0").lower() in ("1", "true", "yes", "on"))
     # Laya decision engine sidecar

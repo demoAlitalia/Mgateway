@@ -1,5 +1,82 @@
 # Changelog
 
+## [2.4.0] - 2026-11-27
+
+安全与可观测性批量落地(路线图 P0-6 / P1-11~P1-23 / P2 的主要项)。
+
+### 密钥与数据安全
+
+- **API Key 不再明文落库**。改为 `HMAC-SHA256(server pepper, key)` 全 64 位哈希;
+  旧库的 `sha256[:16]` 与更早的明文行在首次鉴权时自动升级,存量 Key 无需更换。
+  数据库里的 `api_key` 列迁移后置 NULL,只保留 `key_preview`(前 12 + 后 4)。
+- **上游凭据加密存储**。`credentials.api_key` / `cookie` 使用 AES-256-GCM
+  (`crypto.py`,随机 nonce,`v1:` 前缀)加密到 `api_key_enc` / `cookie_enc`;
+  主密钥来自 `GATEWAY_MASTER_KEY`(base64 32B)或自动生成的 `data/.master.key`(0600)。
+- **文件权限收紧**。数据库目录 700、`gateway.db*` 600、日志与密钥文件不进入 git。
+- **管理面 CSRF 防护**。`/admin` 下发 `gw_csrf` cookie(SameSite=Strict),写请求必须带
+  匹配的 `X-CSRF-Token`;跨站 Origin 直接 403。控制台已自动带上该头。
+- **管理操作审计**。所有 `POST/PUT/PATCH/DELETE /admin/*` 写入 `admin_audit` 表
+  (操作者、方法、路径、状态码、IP、request_id)。
+- **`/docs`、`/redoc`、`/openapi.json` 默认关闭**,需要时用 `GATEWAY_ENABLE_DOCS=1` 打开。
+- **管理接口不再回显密钥**:`/admin/settings` 只返回 `laya_api_key_set`;
+  凭据只返回 `key_preview`/`has_key`/`has_cookie`,不返回密文。
+
+### 计费与预算
+
+- **预算原子预留**。请求开始按 `prompt 估算 + max_tokens × 输出单价` 预留额度
+  (`UPDATE ... WHERE spent + reserved + amount <= max_budget`),结束后结算或释放;
+  并发请求不再能一起穿过检查再超额消费。
+- **cache token 分档计价**。`NUsage` 新增 `cache_read_input_tokens` /
+  `cache_creation_input_tokens` / `reasoning_tokens`;OpenAI 的
+  `prompt_tokens_details.cached_tokens` 与 Anthropic 的
+  `cache_read/creation_input_tokens` 都会解析,模型可配置
+  `cache_read_input_cost_per_token` / `cache_write_input_cost_per_token`。
+  金额统一四舍五入到 1e-8 USD。
+- 模型单价校验:负数或 > 0.01/token 的离谱价格直接 400。
+
+### 可观测性
+
+- **Prometheus `/metrics`**(无第三方依赖):请求 RED 指标、上游延迟/错误、
+  in-flight、token/成本计数、流式中断、后台任务失败。非 loopback 需 Basic 认证。
+- **request id 贯穿**:入站 `X-Request-Id` 合法则复用,否则生成 UUID4;
+  写入日志、响应头,并透传给上游(便于和供应商侧日志对齐)。
+- **结构化 JSON 日志** + 轮转(20MB × 5),不再依赖 launchd 的 stdout 文件无限增长。
+- **后台任务 supervisor**:余额刷新、日志清理、每日备份统一注册,
+  失败会计数并保留 `last_error`,`/admin/tasks` 可查;退出时统一 cancel。
+- **每日 `VACUUM INTO` 备份**,保留 7 份。
+- 启动 `PRAGMA quick_check`,退出 `wal_checkpoint(TRUNCATE)`;`synchronous=NORMAL`。
+
+### 隐私
+
+- **请求/响应体默认不落库**(`GATEWAY_LOG_BODIES=0`)。开启后会先递归脱敏
+  (api_key/authorization/cookie/password/secret/token、data: base64 图片)再截断存储。
+- 日志清理覆盖 `request_logs`、`requests`、`messages`、`conversations`、`usage_snapshots`,
+  并按 ISO 时间在 Python 侧计算截止点(修正原来 `'T' > ' '` 导致的保留期偏移)。
+
+### 正确性修复
+
+- `conversations` 增加归属校验:任意 Key 不能再向他人会话追加消息(IDOR)。
+- `auto_fallback` 默认关闭(旧库需手动关);追加模型受 hop 上限与白名单约束。
+- 运行期依赖补 `cryptography`;`pyproject.toml` 补齐 build-system/打包配置,
+  `static/admin.html` 随 wheel 安装,入口改为 `mgateway = gateway.__main__:main`。
+- 删除 15 个含明文 SSH 口令/上游 Key 的旧运维脚本(归档在
+  `/tmp/mgateway-legacy-scripts-20261127.tar.gz`,仓库内不再保留)。
+
+### 工程化
+
+- `git init` + 首次提交;`.gitignore` 排除数据库/日志/密钥。
+- `Dockerfile`、`docker-compose.yml`、`.github/workflows/ci.yml`、`Makefile`、
+  `requirements.txt`(26 个精确锁定包)、`requirements-dev.txt`。
+- 测试:92 passed(新增 25 个:加密落库、CSRF、预算预留、指标、任务、会话归属、cache 计价等)。
+
+### 升级注意
+
+1. 首次启动会自动迁移密钥(会加密凭据、重算 Key 哈希),**建议先备份 `data/gateway.db`**。
+2. 迁移后请保管好 `data/.master.key`(或显式设置 `GATEWAY_MASTER_KEY`),丢失将无法解密上游凭据。
+3. 旧库的 `auto_fallback` 仍为 true,需在控制台关闭。
+4. 控制台写操作现在需要 CSRF cookie:直接用 curl 调 `/admin` 写接口时不会校验(无 cookie),
+   但浏览器会话必须带 `X-CSRF-Token`(控制台已自动处理)。
+
 ## [2.3.0] - 2026-11-26
 
 本版本是一次"止血 + 演进起步"的加固:修掉请求管线上的硬伤,移除误导性的演示模式,

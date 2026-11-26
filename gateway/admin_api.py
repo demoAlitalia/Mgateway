@@ -58,6 +58,12 @@ class SettingsPatch(BaseModel):
 
 @router.patch("/settings")
 async def patch_settings(body: SettingsPatch):
+    if body.laya_url:
+        from .egress import validate_outbound_url
+
+        problem = validate_outbound_url(body.laya_url)
+        if problem:
+            raise HTTPException(400, f"laya_url: {problem}")
     db = get_db()
     if body.default_fallbacks is not None:
         db.set_setting("default_fallbacks", body.default_fallbacks)
@@ -235,6 +241,13 @@ class PresetCreate(BaseModel):
 
 @router.post("/providers/from-preset")
 async def create_from_preset(body: PresetCreate):
+    from .egress import validate_outbound_url
+
+    preset_base = providers.PROVIDER_PRESETS.get(body.preset, {}).get("api_base", "")
+    if preset_base:
+        problem = validate_outbound_url(preset_base)
+        if problem:
+            raise HTTPException(400, f"preset api_base: {problem}")
     if body.preset not in providers.PROVIDER_PRESETS:
         raise HTTPException(404, f"unknown preset '{body.preset}'")
     try:
@@ -257,6 +270,11 @@ class ProviderCreate(BaseModel):
 async def create_provider(body: ProviderCreate):
     if body.protocol not in ("openai", "anthropic"):
         raise HTTPException(400, "protocol must be 'openai' or 'anthropic'")
+    from .egress import validate_outbound_url
+
+    problem = validate_outbound_url(body.api_base)
+    if problem:
+        raise HTTPException(400, problem)
     p = providers.create_provider(body.name, body.protocol, body.api_base)
     if body.api_key:
         providers.add_credential(p["provider_id"], body.credential_label or "default", body.api_key)
@@ -272,6 +290,12 @@ class ProviderPatch(BaseModel):
 
 @router.patch("/providers/{pid}")
 async def patch_provider(pid: str, body: ProviderPatch):
+    if body.api_base is not None:
+        from .egress import validate_outbound_url
+
+        problem = validate_outbound_url(body.api_base)
+        if problem:
+            raise HTTPException(400, problem)
     db = get_db()
     if not db.one("SELECT 1 FROM providers WHERE provider_id = ?", (pid,)):
         raise HTTPException(404, "provider not found")

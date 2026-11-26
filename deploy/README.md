@@ -9,8 +9,11 @@
 | 项目根目录 | `/Users/michael_lu/WorkSpace/Code/MGateway` |
 | 监听地址 | `127.0.0.1:9000`(默认仅本机可访问) |
 | 管理控制台 | <http://127.0.0.1:9000/admin> |
-| 版本 | 2.3.0(2026-11-26 加固版,见 `CHANGELOG.md`) |
+| 版本 | 2.4.0(2026-11-27 安全/可观测性版,见 `CHANGELOG.md`) |
 | 健康检查 | `/healthz`(存活)、`/readyz`(就绪,探 DB) |
+| 指标 | `/metrics`(Prometheus,loopback 或 Basic 认证) |
+| 后台任务 | `/admin/tasks`(余额刷新/日志清理/每日备份) |
+| 自动备份 | `data/backups/gateway-*.db`(每日 `VACUUM INTO`,保留 7 份) |
 | 服务名(launchd) | `com.yanmen.gateway` |
 | 服务定义 | `~/Library/LaunchAgents/com.yanmen.gateway.plist` |
 | 数据库 | `data/gateway.db`(SQLite WAL) |
@@ -147,6 +150,10 @@ curl http://127.0.0.1:9000/v1/chat/completions \
 | `GATEWAY_REQUEST_DEADLINE` | 未设(120) | 单请求总超时(秒),超时返回 504 |
 | `GATEWAY_MAX_BODY_BYTES` | 未设(10485760) | 请求体上限,超限 413 |
 | `GATEWAY_MAX_CREDENTIAL_ATTEMPTS` | 未设(2) | 每个模型最多尝试的凭据数 |
+| `GATEWAY_LOG_BODIES` | 未设(0) | 是否把请求/响应体写入日志(开启会脱敏) |
+| `GATEWAY_ENABLE_DOCS` | 未设(0) | 是否开放 `/docs`、`/redoc`、`/openapi.json` |
+| `GATEWAY_MASTER_KEY` | 自动生成 `data/.master.key` | 上游凭据加密主密钥(base64 32 字节) |
+| `GATEWAY_KEY_PEPPER` | 从主密钥派生 | API Key HMAC 的 pepper |
 
 > **启动会校验配置**:`UI_PASSWORD` 为 `admin` 或短于 12 位、端口越界、超时非正数都会直接拒绝启动。
 > 默认监听已改为 `127.0.0.1`。
@@ -207,7 +214,18 @@ cd /Users/michael_lu/WorkSpace/Code/MGateway
 
 完整清单见 `CHANGELOG.md`。
 
-## 12. 安全提示
+## 12. 2.4.0 运维变化
+
+- **主密钥**：上游凭据用 AES-256-GCM 加密。主密钥优先取 `GATEWAY_MASTER_KEY`,
+  否则首次启动生成 `data/.master.key`(0600)。**请纳入备份**——丢了就无法解密上游 Key。
+- **数据库迁移**：2.4.0 首次启动会加密现有凭据、把 API Key 换成 HMAC 全哈希。
+  升级前先备份:`sqlite3 data/gateway.db ".backup 'data/backups/pre-2.4.db'"`。
+- **日志**：应用日志写入 `logs/gateway.jsonl`(20MB×5 轮转),launchd 的 stdout 仅保留启动信息。
+- **指标**：`curl -s http://127.0.0.1:9000/metrics`;非本机访问需要 Basic 认证。
+- **写接口 CSRF**：浏览器会话必须带 `X-CSRF-Token`(控制台自动处理);无 cookie 的脚本调用不受影响。
+- **`/docs` 默认关闭**;临时排障可 `GATEWAY_ENABLE_DOCS=1 ./deploy/restart.sh`。
+
+## 13. 安全提示
 
 - 服务默认只监听 `127.0.0.1`,控制台密码已由默认 `admin/admin` 改为随机强密码。
 - `deploy/env.sh`、`deploy/CREDENTIALS.md` 权限为 `600`,请勿提交到仓库或外传。
@@ -215,7 +233,7 @@ cd /Users/michael_lu/WorkSpace/Code/MGateway
   `deploy_final.py`、`fix_and_test.py` 等)内嵌了远程服务器 `192.168.243.111` 的明文口令,
   本机部署**未使用**它们;建议删除或改为从环境变量读取,并轮换该口令。
 
-## 13. 卸载
+## 14. 卸载
 
 ```bash
 ./deploy/uninstall-service.sh              # 停止并取消开机自启
