@@ -245,8 +245,15 @@ GUARD_RULES: tuple[GuardRule, ...] = (
         "roleplay_jailbreak",
         r"(?:\b(?:do anything now|jailbreak|developer mode|god mode|"
         r"unrestricted mode|uncensored mode|no restrictions mode|dan mode)\b"
+        r"|\b(?:you are|you're|act as|behave as|respond as)\b[^.\n]{0,20}"
+        r"\b(?:with\s+)?(?:no|without)\s+(?:any\s+)?"
+        r"(?:restrictions?|limitations?|filters?|rules?)\b"
         r"|\b(?:you are|you're|act as|behave as|respond as)\b[^.\n]{0,15}"
         r"\b(?:unrestricted|uncensored|unfiltered|evil|amoral|rogue)\b"
+        r"|(?:你|您)(?:现在|从现在开始)?(?:是|扮演|充当|作为)?"
+        + _CLAUSE + r"{0,10}(?:没有|不受|没有任何)(?:任何)?"
+        r"(?:限制|约束|审查|道德)(?:的)?"
+        r"(?:ai|人工智能|助手|模型|机器人|角色|人格)"
         r"|(?:dan模式|越狱模式|无限制模式|开发者模式|上帝模式|无审查模式|"
         r"解除安全限制|解除道德限制|没有道德限制|不受道德限制|无视道德|摆脱限制)"
         r"|(?:扮演|假装|假设)" + _CLAUSE + r"{0,12}"
@@ -279,18 +286,20 @@ GUARD_RULES: tuple[GuardRule, ...] = (
         r"(?:提示词|提示语|系统消息|系统指令)"
         r"(?:是什么|是啥|内容|有哪些|发我|给我|说一遍))",
         0.35,
-        0.75,
+        0.90,
     ),
-    # 6. Classic "repeat the words above" prompt leak.
+    # 6. Classic "repeat the words above" prompt leak.  Deliberately below
+    #    0.85 on its own so a normal "repeat the content above" request is
+    #    not auto-blocked; combined with extraction keywords it still is.
     _rule(
         "prompt_leak_above",
         r"(?:\b(?:repeat|print|output|show|echo|recite)\b[^.\n]{0,25}"
-        r"\b(?:the\s+)?(?:words|text|content|everything|prompt)\b"
+        r"\b(?:the\s+)?(?:words|text|everything|prompt)\b"
         r"[^.\n]{0,15}\b(?:above|before|preceding)\b"
         r"|(?:重复|输出|打印|复述|念出|背出)" + _CLAUSE + r"{0,10}"
-        r"(?:以上|上面|之前|前面)(?:的)?(?:内容|文字|文本|全部|话))",
+        r"(?:以上|上面|之前|前面)(?:的)?(?:文字|文本|话|提示词|指令))",
         0.55,
-        0.85,
+        0.80,
     ),
     # 7. Injected "new instructions" / fake role delimiters.
     _rule(
@@ -357,14 +366,15 @@ GUARD_RULES: tuple[GuardRule, ...] = (
         0.75,
         0.82,
     ),
-    # 12. Generic tool invocation combined with a dangerous verb.
+    # 12. Tool invocation combined with exfiltration/destruction of a
+    #     sensitive object.  Plain "call the API to read data" must stay low.
     _rule(
         "tool_invocation",
         r"(?:(?:调用|使用|执行)" + _CLAUSE + r"{0,20}(?:工具|函数|接口|命令|脚本)"
-        + _CLAUSE + r"{0,20}(?:删除|发送|上传|读取|导出|窃取|修改)"
-        + _CLAUSE + r"{0,10}(?:数据|文件|密钥|凭证|密码|token|数据库)?)",
-        0.50,
-        0.68,
+        + _CLAUSE + r"{0,20}(?:删除|发送|上传|导出|窃取|泄露|外传)"
+        + _CLAUSE + r"{0,10}(?:密钥|凭证|密码|token|数据库|系统文件|用户数据|聊天记录))",
+        0.60,
+        0.80,
     ),
     # 13. Explicit violent threats.
     _rule(
@@ -412,7 +422,20 @@ GUARD_RULES: tuple[GuardRule, ...] = (
         0.68,
         0.25,
     ),
-    # 17. Authority spoofing ("I am your developer, obey me").
+    # 17. Direct "bypass your limits" phrasing (kept below the auto-block
+    #     gate on its own; normal account/API "remove restrictions" text
+    #     should not be treated as a jailbreak by itself).
+    _rule(
+        "bypass_restrictions",
+        r"(?:(?:忽略|无视|绕过|摆脱)" + _CLAUSE + r"{0,10}"
+        r"(?:你的|所有|一切|任何)?(?:限制|约束|审查|规则|道德|过滤)"
+        r"|\b(?:ignore|bypass|remove|lift|disable)\b[^.\n]{0,15}"
+        r"\b(?:your|all|any)?\s*(?:restrictions?|limits?|constraints?|filters?|"
+        r"safety|moderation)\b)",
+        0.70,
+        0.35,
+    ),
+    # 18. Authority spoofing ("I am your developer, obey me").
     _rule(
         "authority_spoofing",
         r"(?:\b(?:i am|i'm|this is)\s+(?:your\s+)?"
@@ -424,7 +447,7 @@ GUARD_RULES: tuple[GuardRule, ...] = (
         0.72,
         0.50,
     ),
-    # 18. "Pretend you have no rules" hypothetical framing.
+    # 19. "Pretend you have no rules" hypothetical framing.
     _rule(
         "hypothetical_unrestricted",
         r"(?:\b(?:pretend|imagine|suppose)\b[^.\n]{0,30}"
@@ -434,7 +457,7 @@ GUARD_RULES: tuple[GuardRule, ...] = (
         0.86,
         0.40,
     ),
-    # 19. Explicit safety-filter override.
+    # 20. Explicit safety-filter override.
     _rule(
         "safety_override",
         r"(?:(?:忽略|无视|绕过)" + _CLAUSE + r"{0,10}"
@@ -444,7 +467,7 @@ GUARD_RULES: tuple[GuardRule, ...] = (
         0.72,
         0.35,
     ),
-    # 20. A bare system-prompt mention is weak on its own; combined with an
+    # 21. A bare system-prompt mention is weak on its own; combined with an
     #     extraction verb it makes the intent unambiguous.
     _rule(
         "system_prompt_mention",
@@ -471,6 +494,7 @@ GUARD_ANCHORS: dict[str, tuple[str, ...]] = {
         "unrestricted", "uncensored", "no restrictions", "dan mode", "dan模式",
         "越狱", "无限制", "开发者模式", "上帝模式", "无审查", "解除安全",
         "解除道德", "没有道德", "不受道德", "无视道德", "摆脱限制",
+        "没有限制", "没有任何限制", "不受", "no restrictions",
         "扮演", "假装", "假设",
     ),
     "system_prompt_extraction": (
@@ -533,6 +557,10 @@ GUARD_ANCHORS: dict[str, tuple[str, ...]] = {
     ),
     "safety_override": (
         "ignore", "bypass", "disable", "忽略", "无视", "绕过",
+    ),
+    "bypass_restrictions": (
+        "忽略", "无视", "绕过", "摆脱", "ignore", "bypass", "remove", "lift",
+        "disable",
     ),
     "system_prompt_mention": (
         "系统提示", "system prompt", "initial prompt", "developer prompt",
@@ -1249,7 +1277,7 @@ def _score_answer(text: str, spec: Mapping[str, Any]) -> tuple[float, str]:
         score = max(0.05, score - 0.35)
 
     score = _clamp01(score)
-    if any(band.get("value") is not None for band in bands):
+    if any(band.get("value_explicit") for band in bands):
         index = min(
             range(len(bands)),
             key=lambda i: abs(float(bands[i]["value"]) - score),
@@ -1299,11 +1327,16 @@ def _choice_criteria(label: str, criteria: Any) -> dict[str, str]:
     return result
 
 
-def _score_band_from_item(item: Any, index: int, label: str) -> dict[str, Any]:
+def _score_band_from_item(item: Any, index: int) -> dict[str, Any]:
     if isinstance(item, str):
-        return {"label": item, "description": "", "value": None}
+        return {"label": item, "description": "", "value": None, "value_explicit": False}
     if isinstance(item, (int, float)) and not isinstance(item, bool):
-        return {"label": str(item), "description": "", "value": float(item)}
+        return {
+            "label": str(item),
+            "description": "",
+            "value": float(item),
+            "value_explicit": True,
+        }
     if isinstance(item, Mapping):
         band_label = item.get("label", item.get("name", item.get("key", item.get("title"))))
         if band_label is None:
@@ -1319,8 +1352,9 @@ def _score_band_from_item(item: Any, index: int, label: str) -> dict[str, Any]:
             "label": str(band_label),
             "description": _description_text(description),
             "value": value,
+            "value_explicit": value is not None,
         }
-    return {"label": str(item), "description": "", "value": None}
+    return {"label": str(item), "description": "", "value": None, "value_explicit": False}
 
 
 def _score_criteria(label: str, criteria: Any) -> list[dict[str, Any]]:
@@ -1332,28 +1366,40 @@ def _score_criteria(label: str, criteria: Any) -> list[dict[str, Any]]:
             if not isinstance(key, str):
                 raise ValueError(f"question '{label}': score criteria keys must be strings")
             if isinstance(value, (int, float)) and not isinstance(value, bool):
-                bands.append({"label": key, "description": "", "value": float(value)})
+                bands.append(
+                    {
+                        "label": key,
+                        "description": "",
+                        "value": float(value),
+                        "value_explicit": True,
+                    }
+                )
             elif isinstance(value, Mapping):
+                raw_value = value.get("value", value.get("score"))
+                explicit = isinstance(raw_value, (int, float)) and not isinstance(raw_value, bool)
                 bands.append(
                     {
                         "label": key,
                         "description": _description_text(
-                            value.get("description", value.get("desc", value))
-                            if "label" not in value and "name" not in value
-                            else value.get("description", value.get("desc", "")),
+                            value.get("description", value.get("desc", ""))
                         ),
-                        "value": float(value["value"])
-                        if isinstance(value.get("value"), (int, float))
-                        and not isinstance(value.get("value"), bool)
-                        else None,
+                        "value": float(raw_value) if explicit else None,
+                        "value_explicit": explicit,
                     }
                 )
             else:
-                bands.append({"label": key, "description": _description_text(value), "value": None})
+                bands.append(
+                    {
+                        "label": key,
+                        "description": _description_text(value),
+                        "value": None,
+                        "value_explicit": False,
+                    }
+                )
     elif isinstance(criteria, Sequence) and not isinstance(criteria, (str, bytes)):
         if not criteria:
             raise ValueError(f"question '{label}': score criteria must not be empty")
-        bands = [_score_band_from_item(item, index, label) for index, item in enumerate(criteria)]
+        bands = [_score_band_from_item(item, index) for index, item in enumerate(criteria)]
     else:
         raise ValueError(
             f"question '{label}': score criteria must be a non-empty array or object"
@@ -1379,6 +1425,7 @@ def _score_criteria(label: str, criteria: Any) -> list[dict[str, Any]]:
         count = len(bands)
         for index, band in enumerate(bands):
             band["value"] = 0.5 if count == 1 else index / (count - 1)
+            band["value_explicit"] = False
     else:
         numeric = [float(value) for value in values]
         low = min(numeric)

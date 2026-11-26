@@ -62,12 +62,24 @@
 - 删除 15 个含明文 SSH 口令/上游 Key 的旧运维脚本(归档在
   `/tmp/mgateway-legacy-scripts-20261127.tar.gz`,仓库内不再保留)。
 
+### 决策引擎 Laya
+
+- 新增 `laya/` 兼容服务(独立 launchd 服务 `com.yanmen.laya`,监听 `127.0.0.1:9100`):
+  `GET /health`、`POST /v1/judge`、`POST /v1/guard`,支持 `x-api-key` 鉴权。
+- `heuristic` 引擎(默认):22 条中英文签名规则 + noisy-OR,确定性、离线、guard 约 0.1–0.5ms;
+  judge 支持 `choice`/`score`/`noul` 三种题型。
+- 可选 `llm` 引擎(`LAYA_ENGINE=llm`)复用本机 Strata 模型,输出不合契约时降级并标注 `llm-fallback`。
+- 网关侧:决策引擎连接改为 **write-only Key**(`laya_api_key_set`),`/admin/laya/health` 探活;
+  护栏前置检测默认关闭,开启后注入样本 0.99 被 400 拦截、正常业务文本放行,引擎不可用 fail-open。
+- 能力边界如实写入 `laya/README.md`(规则引擎,不是分类模型;存在改写/多语言绕过与误判)。
+
 ### 工程化
 
 - `git init` + 首次提交;`.gitignore` 排除数据库/日志/密钥。
 - `Dockerfile`、`docker-compose.yml`、`.github/workflows/ci.yml`、`Makefile`、
   `requirements.txt`(26 个精确锁定包)、`requirements-dev.txt`。
-- 测试:92 passed(新增 25 个:加密落库、CSRF、预算预留、指标、任务、会话归属、cache 计价等)。
+- 测试:gateway 94 passed + laya 94 passed(新增 27 个网关用例:加密落库、CSRF、预算预留、
+  指标、任务、会话归属、cache 计价、出站策略等)。
 
 ### 升级注意
 

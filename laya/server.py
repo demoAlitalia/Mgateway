@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from . import __version__, engine
-from .config import Settings, get_settings
+from .config import Settings
 
 logger = logging.getLogger("laya")
 
@@ -275,7 +275,9 @@ async def _llm_judge(
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    app_settings = settings or get_settings()
+    # Read env at app-construction time so tests (and embedded callers) do
+    # not need to know about a process-wide settings cache.
+    app_settings = settings or Settings.from_env()
     problems = app_settings.validate()
     if problems:
         raise RuntimeError("refusing to start: " + "; ".join(problems))
@@ -384,3 +386,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return result
 
     return app
+
+
+# Lazy ASGI convenience: ``uvicorn laya.server:app`` / ``from laya.server import
+# app`` builds the app on first access using the *current* environment.  This
+# keeps importing the module side-effect free (so ``main.py`` can report config
+# errors cleanly) while still supporting conventional ASGI discovery.
+_app: FastAPI | None = None
+
+
+def __getattr__(name: str) -> Any:
+    global _app
+    if name == "app":
+        if _app is None:
+            _app = create_app()
+        return _app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

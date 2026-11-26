@@ -64,7 +64,7 @@ install: venv
 	cd "$(APP_DIR)" && "$(PIP)" install -r requirements.txt
 
 test: venv
-	cd "$(APP_DIR)" && "$(PYTHON)" -m pytest tests -q
+	cd "$(APP_DIR)" && "$(PYTHON)" -m pytest tests laya/tests -q
 
 run: venv
 	cd "$(APP_DIR)" && "$(PYTHON)" main.py

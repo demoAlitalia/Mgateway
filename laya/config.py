@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass
 
 VALID_ENGINES = ("heuristic", "llm")
-VALID_LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET")
+VALID_LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 
 
 def _env(name: str, default: str) -> str:

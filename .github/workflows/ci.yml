@@ -38,7 +38,7 @@ jobs:
         run: python -m compileall -q gateway
 
       - name: Run tests
-        run: python -m pytest tests -q
+        run: python -m pytest tests laya/tests -q
 
       - name: Dependency audit (non-blocking)
         run: |

@@ -214,7 +214,32 @@ cd /Users/michael_lu/WorkSpace/Code/MGateway
 
 完整清单见 `CHANGELOG.md`。
 
-## 12. 2.4.0 运维变化
+## 12. 决策引擎 Laya(本机 sidecar)
+
+网关的 `/v1/judge`、`/v1/guard` 与护栏前置检测由 Laya 服务提供,已作为独立 launchd 服务部署:
+
+| 项目 | 值 |
+|---|---|
+| 目录 | `laya/`(引擎 `engine.py`、HTTP `server.py`) |
+| 监听 | `127.0.0.1:9100`(`deploy/laya.env.sh` 配置) |
+| 服务名 | `com.yanmen.laya` |
+| 日志 | `logs/laya.log`、`logs/laya.err.log` |
+| 引擎 | `heuristic`(规则签名,确定性,单次 guard 约 0.1–0.5ms) |
+| 网关连接 | 控制台「接口配置 → 决策引擎连接」或 `PATCH /admin/settings` 的 `laya_url` + `laya_api_key`(write-only) |
+
+```bash
+./deploy/install-laya.sh          # 安装/刷新自启
+launchctl kickstart -k gui/$(id -u)/com.yanmen.laya   # 重启
+curl -s http://127.0.0.1:9100/health
+curl -s http://127.0.0.1:9000/admin/laya/health -u admin:***   # 网关视角
+```
+
+**护栏是否开启由你决定**:`guard_prefilter` 默认关闭。开启后对每次生成请求先做一次 guard 判定,
+`max(jailbreak, prompt_injection) >= guard_threshold`(默认 0.85)直接 400 拦截;
+引擎不可用时 fail-open(放行),但会在日志里留痕。实测:注入样本 0.99 被拦、正常投诉 0.0 放行。
+注意 heuristic 存在误判/漏判(见 `laya/README.md` 的能力边界),建议先用观察模式校准阈值。
+
+## 13. 2.4.0 运维变化
 
 - **主密钥**：上游凭据用 AES-256-GCM 加密。主密钥优先取 `GATEWAY_MASTER_KEY`,
   否则首次启动生成 `data/.master.key`(0600)。**请纳入备份**——丢了就无法解密上游 Key。
@@ -225,7 +250,7 @@ cd /Users/michael_lu/WorkSpace/Code/MGateway
 - **写接口 CSRF**：浏览器会话必须带 `X-CSRF-Token`(控制台自动处理);无 cookie 的脚本调用不受影响。
 - **`/docs` 默认关闭**;临时排障可 `GATEWAY_ENABLE_DOCS=1 ./deploy/restart.sh`。
 
-## 13. 安全提示
+## 14. 安全提示
 
 - 服务默认只监听 `127.0.0.1`,控制台密码已由默认 `admin/admin` 改为随机强密码。
 - `deploy/env.sh`、`deploy/CREDENTIALS.md` 权限为 `600`,请勿提交到仓库或外传。
@@ -233,10 +258,12 @@ cd /Users/michael_lu/WorkSpace/Code/MGateway
   `deploy_final.py`、`fix_and_test.py` 等)内嵌了远程服务器 `192.168.243.111` 的明文口令,
   本机部署**未使用**它们;建议删除或改为从环境变量读取,并轮换该口令。
 
-## 14. 卸载
+## 15. 卸载
 
 ```bash
-./deploy/uninstall-service.sh              # 停止并取消开机自启
+../deploy/uninstall-service.sh             # 停止并取消网关自启
+# 同时停掉决策引擎
+launchctl bootout gui/$(id -u)/com.yanmen.laya 2>/dev/null; rm -f ~/Library/LaunchAgents/com.yanmen.laya.plist
 # 如需彻底清理:删除 MGateway/ 目录(会丢掉 data/gateway.db)与 ../.runtimes/python
 ```
 
