@@ -64,7 +64,9 @@ install: venv
 	cd "$(APP_DIR)" && "$(PIP)" install -r requirements.txt
 
 test: venv
-	cd "$(APP_DIR)" && "$(PYTHON)" -m pytest tests laya/tests -q
+	cd "$(APP_DIR)" && "$(PYTHON)" -m pytest tests -q
+	# 分开跑：两个目录都有 conftest.py，同一 session 会互相遮蔽
+	cd "$(APP_DIR)" && "$(PYTHON)" -m pytest laya/tests -q
 
 run: venv
 	cd "$(APP_DIR)" && "$(PYTHON)" main.py
