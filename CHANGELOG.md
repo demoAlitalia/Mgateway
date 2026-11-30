@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.2.0] - 2026-11-30
+
+- **Strata 模型监测**(控制台新增「模型监测」页):逐请求解析上游 `timings`(解码
+  tok/s、预填充 tok/s、KV 缓存命中 cache_n、投机解码),后台每 10s 探测本地模型
+  `/v1/models` 拿窗口容量(n_ctx/max_model_len)、加载状态与 I/O 模态;控制台展示
+  上游状态/上下文窗口/解码速度/上下文占用卡片 + 最近请求明细表(5s 自动刷新)。
+  数据源 `GET /admin/strata/status`(只读、管理员认证、内存滚动窗口)。
+  - 仅对 `category=local` 的供应商采样;探测失败 fail-open(标「不可达」)。
+  - 上游未返回 timings 时用 `completion_tokens / 耗时` 估算解码速度。
+
 ## [4.1.0] - 2026-11-30
 
 - **控制台页面路径改为 `/ymconsole`**(默认,`GATEWAY_CONSOLE_PATH` 可改)。REST 管理 API

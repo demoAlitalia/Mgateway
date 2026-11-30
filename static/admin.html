@@ -363,6 +363,7 @@ pre.code{background:var(--code-bg);border:1px solid var(--line-soft);border-radi
     <button class="nav-item" data-view="keys"><span data-icon="key"></span><span class="nav-label">API 密钥</span></button>
     <button class="nav-item" data-view="providers"><span data-icon="layers"></span><span class="nav-label">供应商与模型</span></button>
     <button class="nav-item" data-view="laya"><span data-icon="activity"></span><span class="nav-label">决策引擎</span></button>
+    <button class="nav-item" data-view="strata"><span data-icon="activity"></span><span class="nav-label">模型监测</span></button>
     <button class="nav-item" data-view="intf"><span data-icon="server"></span><span class="nav-label">接口配置</span></button>
     <button class="nav-item" data-view="rules"><span data-icon="branch"></span><span class="nav-label">路由规则</span></button>
     <button class="nav-item" data-view="logs"><span data-icon="terminal"></span><span class="nav-label">请求日志</span></button>
@@ -486,6 +487,20 @@ pre.code{background:var(--code-bg);border:1px solid var(--line-soft);border-radi
       <div class="panel" id="layaResultPanel" hidden>
         <div class="panel-h"><h2>结果</h2><span class="sub" id="layaLatency"></span></div>
         <div class="panel-b"><pre class="code" id="layaOut"></pre></div>
+      </div>
+    </section>
+    <section class="page" data-page="strata" hidden>
+      <div class="page-h">
+        <div><h1>模型监测</h1><p class="page-sub">本地模型(Strata)实时遥测 · 解码速度 / 上下文占用 / 加载状态</p></div>
+        <div class="page-actions"><button class="btn sm" id="strataRefresh"><span data-icon="refresh"></span>刷新</button></div>
+      </div>
+      <div class="stat-grid" id="strataStats"></div>
+      <div class="panel">
+        <div class="panel-h"><h2>最近请求</h2><span class="sub" id="strataSub"></span></div>
+        <div class="table-wrap"><table><thead><tr>
+          <th>模型</th><th class="num">输入</th><th class="num">输出</th><th class="num">解码 tok/s</th>
+          <th class="num">预填充 tok/s</th><th class="num">KV 命中</th><th class="num">上下文占用</th>
+        </tr></thead><tbody id="strataBody"></tbody></table></div>
       </div>
     </section>
     <section class="page" data-page="intf" hidden>
@@ -1065,6 +1080,32 @@ VIEWS.laya={async load(){
   }
 }};
 $('#layaHealthBtn').addEventListener('click',()=>VIEWS.laya.load());
+VIEWS.strata={async load(){
+  try{
+    const d=await api('GET','/admin/strata/status');
+    const u=(d.upstreams&&d.upstreams[0])||null;
+    const cards=[
+      {k:'上游状态',v:u?esc(u.status||'—'):'未发现本地模型',s:d.reachable?'已连接':('不可达: '+(d.last_probe_error||'—')),ic:'activity',cls:d.reachable?'':'v-err'},
+      {k:'上下文窗口',v:u&&u.n_ctx?esc(String(u.n_ctx)):'—',s:'n_ctx / max_model_len',ic:'layers',cls:''},
+      {k:'解码速度',v:d.agg.decode_tps_last!=null?esc(String(d.agg.decode_tps_last))+' tok/s':'—',s:'近 5 次均值',ic:'terminal',cls:''},
+      {k:'上下文占用',v:d.agg.context_pct_avg!=null?esc(String(d.agg.context_pct_avg))+'%':'—',s:'近 60 次均值',ic:'grid',cls:''}];
+    $('#strataStats').innerHTML=cards.map(c=>'<div class="stat '+c.cls+'"><div class="k">'+icon(c.ic)+esc(c.k)+'</div><div class="v">'+c.v+'</div><div class="s">'+esc(c.s)+'</div></div>').join('');
+    const rows=(d.recent||[]).map(s=>'<tr>'+
+      '<td>'+esc(s.model)+'</td>'+
+      '<td class="num">'+fmtNum(s.prompt_tokens)+'</td>'+
+      '<td class="num">'+fmtNum(s.completion_tokens)+'</td>'+
+      '<td class="num">'+(s.decode_tps!=null?esc(String(s.decode_tps)):'—')+'</td>'+
+      '<td class="num">'+(s.prefill_tps!=null?esc(String(s.prefill_tps)):'—')+'</td>'+
+      '<td class="num">'+(s.cache_hit_tokens!=null?fmtNum(s.cache_hit_tokens):'—')+'</td>'+
+      '<td class="num">'+(s.context_pct!=null?esc(String(s.context_pct))+'%':'—')+'</td></tr>').join('');
+    $('#strataBody').innerHTML=rows||'<tr><td colspan="7"><div class="table-state">'+icon('doc')+'<p>暂无本地模型请求</p></div></td></tr>';
+    $('#strataSub').textContent=d.reachable?('近 '+((d.recent||[]).length)+' 条 · 探测于 '+(d.last_probe_at!=null?new Date(d.last_probe_at*1000).toLocaleTimeString():'—')):('上游不可达: '+(d.last_probe_error||'—'));
+  }catch(e){
+    $('#strataStats').innerHTML='<div class="stat v-err"><div class="k">'+icon('alert')+'获取失败</div><div class="s">'+esc(e.message)+'</div></div>';
+  }
+}};
+$('#strataRefresh').addEventListener('click',()=>VIEWS.strata.load());
+setInterval(()=>{ if(state.view==='strata') VIEWS.strata.load(); }, 5000);
 $('#layaRun').addEventListener('click',async()=>{
   const body=layaPresetBody();if(!body)return;
   const btn=$('#layaRun');btn.disabled=true;

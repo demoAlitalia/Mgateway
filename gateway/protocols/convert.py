@@ -433,6 +433,8 @@ def parse_openai_response(obj: dict) -> NResponse:
         cache_read_input_tokens=cached,
         reasoning_tokens=int((usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0),
     )
+    if isinstance(obj.get("timings"), dict):
+        resp.timings = obj["timings"]
     if resp.content is None and not resp.tool_calls:
         resp.content = ""
     return resp
@@ -472,6 +474,8 @@ def parse_anthropic_response(obj: dict) -> NResponse:
         cache_read_input_tokens=cache_read,
         cache_creation_input_tokens=cache_write,
     )
+    if isinstance(obj.get("timings"), dict):
+        resp.timings = obj["timings"]
     return resp
 
 

@@ -178,3 +178,51 @@ def test_context_clamp_only_when_needed():
     context_budget._clamp_output(req, room=100, settings=S())
     # request fits: a small-but-sane max_tokens is left alone
     assert req.max_tokens == 4
+
+
+# ---------------------------------------------------------------------------
+# Strata monitoring
+# ---------------------------------------------------------------------------
+
+def test_strata_monitor_record_and_snapshot():
+    from gateway import strata_monitor
+
+    strata_monitor.reset()
+    strata_monitor.record_sample(
+        "m", prompt_tokens=100, completion_tokens=50,
+        timings={"predicted_per_second": 24.0, "prompt_per_second": 2.7, "cache_n": 30},
+        latency_ms=2000, n_ctx=13824)
+    snap = strata_monitor.snapshot()
+    assert snap["latest"]["decode_tps"] == 24.0
+    assert snap["latest"]["context_pct"] == round(100 * 150 / 13824, 2)
+    assert snap["latest"]["cache_hit_tokens"] == 30
+    assert snap["agg"]["requests"] == 1
+
+
+def test_strata_decode_tps_fallback_from_latency():
+    from gateway import strata_monitor
+
+    strata_monitor.reset()
+    strata_monitor.record_sample("m", prompt_tokens=10, completion_tokens=20,
+                                 timings=None, latency_ms=1000, n_ctx=1000)
+    assert strata_monitor.snapshot()["latest"]["decode_tps"] == 20.0  # 20 tok / 1s
+
+
+def test_strata_status_endpoint(client):
+    r = client.get("/admin/strata/status", headers=_basic())
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert {"upstreams", "reachable", "latest", "agg", "recent"} <= set(body.keys())
+
+
+def test_parse_openai_response_captures_timings():
+    from gateway.protocols.convert import parse_openai_response
+
+    r = parse_openai_response({
+        "id": "c", "object": "chat.completion", "model": "m",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"},
+                     "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        "timings": {"predicted_per_second": 24.0},
+    })
+    assert r.timings == {"predicted_per_second": 24.0}

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "yanmen-gateway"
-version = "4.1.0"
+version = "4.2.0"
 description = "YanMen unified model gateway - one endpoint for OpenAI & Anthropic protocols with credential pools, routing rules, fallbacks and observability"
 readme = "README.md"
 requires-python = ">=3.10"

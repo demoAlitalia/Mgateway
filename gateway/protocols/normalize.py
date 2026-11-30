@@ -88,6 +88,7 @@ class NResponse:
     usage: NUsage = field(default_factory=NUsage)
     model: str | None = None
     raw_id: str | None = None
+    timings: dict | None = None    # upstream timing telemetry (llama.cpp/Strata)
 
 
 def map_stop_to_openai(reason: str | None) -> str | None:

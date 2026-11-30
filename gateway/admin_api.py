@@ -558,6 +558,13 @@ async def breaker_status():
     return {"open": breaker.open_providers()}
 
 
+@router.get("/strata/status")
+async def strata_status():
+    from . import strata_monitor
+
+    return strata_monitor.snapshot()
+
+
 # ---------------------------------------------------------------------------
 # models
 # ---------------------------------------------------------------------------

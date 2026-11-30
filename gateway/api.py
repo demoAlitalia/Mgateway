@@ -20,7 +20,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import breaker, context_budget, metrics, observability, providers, tokenizer
+from . import breaker, context_budget, metrics, observability, providers, strata_monitor, tokenizer
 from .caches import TTLLRUCache
 from .config import get_settings
 from .db import get_db
@@ -562,7 +562,14 @@ async def _nonstream_pipeline(
         try:
             from .categories import effective_category
 
-            metrics.CATEGORY_REQUESTS.inc({"category": effective_category(mrow, provider)})
+            cat = effective_category(mrow, provider)
+            metrics.CATEGORY_REQUESTS.inc({"category": cat})
+            if cat == "local":
+                strata_monitor.record_sample(
+                    resolved, prompt_tokens=nresp.usage.prompt_tokens,
+                    completion_tokens=nresp.usage.completion_tokens,
+                    timings=nresp.timings, latency_ms=latency_ms,
+                    n_ctx=strata_monitor.n_ctx_for(provider["provider_id"]))
         except Exception:
             pass
         observability.write_request_log(
@@ -790,6 +797,18 @@ async def _stream_pipeline(
                     _observe(protocol, resolved, provider_id,
                              "error" if failure else "success",
                              latency_ms / 1000, usage_obj, cost)
+                    try:
+                        from .categories import effective_category
+
+                        mrow3 = providers.get_model(resolved)
+                        prov3 = providers.get_provider(provider_id) if provider_id else None
+                        if mrow3 and prov3 and effective_category(mrow3, prov3) == "local":
+                            strata_monitor.record_sample(
+                                resolved, prompt_tokens=p, completion_tokens=c,
+                                timings=None, latency_ms=latency_ms,
+                                n_ctx=strata_monitor.n_ctx_for(provider_id))
+                    except Exception:
+                        pass
                     if failure:
                         metrics.STREAM_ABORTS.inc({"reason": failure[:40]})
 

@@ -163,6 +163,7 @@ curl http://127.0.0.1:9000/v1/chat/completions \
 | `GATEWAY_LOG_ASYNC` / `_BATCH_SIZE` / `_FLUSH_MS` / `_QUEUE_SIZE` | 1 / 50 / 100 / 5000 | 批量异步写日志 |
 | `GATEWAY_CONTEXT_BUDGET` | 0 | 上下文预算(trim/reject);1 开启 |
 | `GATEWAY_CONTEXT_MODE` / `_RESERVE` / `_KEEP_LAST` / `_MAX_OUTPUT` | trim / 2048 / 2 / 16384 | 预算策略参数 |
+| `GATEWAY_CONSOLE_PATH` | /ymconsole | 控制台页面路径(精确匹配;REST API 仍为 /admin/*) |
 
 > **启动会校验配置**:`UI_PASSWORD` 为 `admin` 或短于 12 位、端口越界、超时非正数都会直接拒绝启动。
 > 默认监听已改为 `127.0.0.1`。
