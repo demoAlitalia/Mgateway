@@ -9,7 +9,7 @@
 | 项目根目录 | `/Users/michael_lu/WorkSpace/Code/MGateway` |
 | 监听地址 | `127.0.0.1:9000`(默认仅本机可访问) |
 | 管理控制台 | <http://127.0.0.1:9000/ymconsole> |
-| 版本 | 4.0.0(2026-11-30 整合版,见 `CHANGELOG.md`) |
+| 版本 | 0.4.3(2026-11-30,见 `CHANGELOG.md`) |
 | 健康检查 | `/healthz`(存活)、`/readyz`(就绪,探 DB) |
 | 指标 | `/metrics`(Prometheus,loopback 或 Basic 认证) |
 | 后台任务 | `/admin/tasks`(余额刷新/日志清理/每日备份) |

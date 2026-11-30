@@ -129,7 +129,7 @@ def create_app() -> FastAPI:
         title="YanMen Unified Model Gateway",
         description="One endpoint for every model: OpenAI & Anthropic protocols, "
                     "credential pools, routing rules, fallbacks, observability.",
-        version="4.3.0",
+        version="0.4.3",
         docs_url="/docs" if settings.enable_docs else None,
         redoc_url="/redoc" if settings.enable_docs else None,
         openapi_url="/openapi.json" if settings.enable_docs else None,
@@ -219,7 +219,7 @@ def create_app() -> FastAPI:
     @app.get("/healthz")
     async def healthz():
         """Liveness: process is up. Never touches the database."""
-        return {"status": "ok", "service": "YanMen", "version": "4.3.0"}
+        return {"status": "ok", "service": "YanMen", "version": "0.4.3"}
 
     @app.get("/readyz")
     async def readyz():
@@ -233,7 +233,7 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "service": "YanMen", "version": "4.3.0"}
+        return {"status": "ok", "service": "YanMen", "version": "0.4.3"}
 
     @app.get("/metrics")
     async def metrics_endpoint(request: Request):
