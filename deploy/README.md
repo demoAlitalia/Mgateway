@@ -8,7 +8,7 @@
 |---|---|
 | 项目根目录 | `/Users/michael_lu/WorkSpace/Code/MGateway` |
 | 监听地址 | `127.0.0.1:9000`(默认仅本机可访问) |
-| 管理控制台 | <http://127.0.0.1:9000/admin> |
+| 管理控制台 | <http://127.0.0.1:9000/ymconsole> |
 | 版本 | 4.0.0(2026-11-30 整合版,见 `CHANGELOG.md`) |
 | 健康检查 | `/healthz`(存活)、`/readyz`(就绪,探 DB) |
 | 指标 | `/metrics`(Prometheus,loopback 或 Basic 认证) |
@@ -83,13 +83,13 @@ launchctl kickstart -k gui/$(id -u)/com.yanmen.gateway   # 重启
 新部署的库里没有任何上游供应商,因此调用生成接口会返回
 `502 all upstream attempts failed: no upstream available`。在控制台加一个即可:
 
-**方式 A —— 控制台**:<http://127.0.0.1:9000/admin> → 「供应商与模型」→ 选预设 → 填 API Key → 保存。
+**方式 A —— 控制台**:<http://127.0.0.1:9000/ymconsole> → 「供应商与模型」→ 选预设 → 填 API Key → 保存。
 
 **方式 B —— REST 一键接入预设**(自动建供应商 + 凭据 + 带价格的模型):
 
 ```bash
 PW='见 deploy/CREDENTIALS.md'
-curl -sS -X POST http://127.0.0.1:9000/admin/providers/from-preset \
+curl -sS -X POST http://127.0.0.1:9000/ymconsole/providers/from-preset \
   -u "admin:$PW" -H 'content-type: application/json' \
   -d '{"preset":"deepseek","api_key":"sk-你的上游key"}' | python3 -m json.tool
 ```
@@ -101,12 +101,12 @@ curl -sS -X POST http://127.0.0.1:9000/admin/providers/from-preset \
 
 ```bash
 # 1) 建供应商(拿到 provider_id)
-curl -sS -X POST http://127.0.0.1:9000/admin/providers -u "admin:$PW" \
+curl -sS -X POST http://127.0.0.1:9000/ymconsole/providers -u "admin:$PW" \
   -H 'content-type: application/json' \
   -d '{"name":"my-upstream","protocol":"openai","api_base":"https://api.example.com/v1","api_key":"sk-xxx"}'
 
 # 2) 注册模型(model_id 是客户端调用名,upstream_model 是上游真实名)
-curl -sS -X POST http://127.0.0.1:9000/admin/models -u "admin:$PW" \
+curl -sS -X POST http://127.0.0.1:9000/ymconsole/models -u "admin:$PW" \
   -H 'content-type: application/json' \
   -d '{"model_id":"gpt-4o-mini","provider_id":"prov_xxx","upstream_model":"gpt-4o-mini"}'
 ```
@@ -240,7 +240,7 @@ cd /Users/michael_lu/WorkSpace/Code/MGateway
 ./deploy/install-laya.sh          # 安装/刷新自启
 launchctl kickstart -k gui/$(id -u)/com.yanmen.laya   # 重启
 curl -s http://127.0.0.1:9100/health
-curl -s http://127.0.0.1:9000/admin/laya/health -u admin:***   # 网关视角
+curl -s http://127.0.0.1:9000/ymconsole/laya/health -u admin:***   # 网关视角
 ```
 
 **护栏是否开启由你决定**:`guard_prefilter` 默认关闭。开启后对每次生成请求先做一次 guard 判定,

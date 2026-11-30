@@ -82,7 +82,7 @@ pip install fastapi "uvicorn[standard]" httpx "pydantic>=2.7" pyyaml
 python main.py
 ```
 
-打开控制台:`http://127.0.0.1:9000/admin`(必须用 `UI_USERNAME`/`UI_PASSWORD` 显式设置账号密码;
+打开控制台:`http://127.0.0.1:9000/ymconsole`(必须用 `UI_USERNAME`/`UI_PASSWORD` 显式设置账号密码;
 默认 `admin/admin` 或短于 12 位的口令会被拒绝启动)。本机部署见 `deploy/README.md`。
 
 ## 配置(环境变量)

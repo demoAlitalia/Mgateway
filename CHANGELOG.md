@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.1.0] - 2026-11-30
+
+- **控制台页面路径改为 `/ymconsole`**(默认,`GATEWAY_CONSOLE_PATH` 可改)。REST 管理 API
+  仍为 `/admin/*`;`/admin`、`/ymconsole/` 等猜测路径一律 404,关闭尾斜杠自动跳转
+  (`redirect_slashes=False`),避免通过跳转暴露后台位置。控制台登录仍复用 `/admin` API。
+
 ## [4.0.0] - 2026-11-30
 
 整合 2.4.0(安全/计费/交付基线)与 3.1.0(运行时/规模化)两个分叉,以 2.4.0 为骨架

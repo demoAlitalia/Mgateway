@@ -282,7 +282,7 @@ def test_api_keys_are_not_stored_in_plaintext(client):
 # ---------------------------------------------------------------------------
 
 def test_admin_csrf_enforced_when_cookie_present(client):
-    page = client.get("/admin", auth=("admin", os.environ["UI_PASSWORD"]))
+    page = client.get("/ymconsole", auth=("admin", os.environ["UI_PASSWORD"]))
     assert page.status_code == 200
     token = client.cookies.get("gw_csrf")
     assert token
@@ -387,3 +387,9 @@ def test_provider_creation_rejects_metadata_url(client):
         "api_base": "http://169.254.169.254/latest", "api_key": "x"})
     assert r.status_code == 400
     assert "metadata" in r.text
+
+
+def test_console_served_at_ymconsole_only(client):
+    assert client.get("/ymconsole").status_code == 200
+    assert client.get("/admin").status_code == 404            # 页面不再暴露在 /admin
+    assert client.get("/ymconsole/").status_code == 404       # 精确匹配,不跳转

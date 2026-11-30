@@ -129,11 +129,12 @@ def create_app() -> FastAPI:
         title="YanMen Unified Model Gateway",
         description="One endpoint for every model: OpenAI & Anthropic protocols, "
                     "credential pools, routing rules, fallbacks, observability.",
-        version="4.0.0",
+        version="4.1.0",
         docs_url="/docs" if settings.enable_docs else None,
         redoc_url="/redoc" if settings.enable_docs else None,
         openapi_url="/openapi.json" if settings.enable_docs else None,
         lifespan=lifespan,
+        redirect_slashes=False,
     )
     app.include_router(api_router)
     app.include_router(admin_api.router)
@@ -191,9 +192,9 @@ def create_app() -> FastAPI:
             for header, value in SECURITY_HEADERS.items():
                 response.headers.setdefault(header, value)
             response.headers.setdefault("X-Request-Id", rid)
-            if path.startswith("/admin"):
+            if path.startswith("/admin") or path.rstrip("/") == settings.console_path:
                 response.headers.setdefault("Cache-Control", "no-store")
-                if path.rstrip("/") == "/admin":
+                if path.rstrip("/") == settings.console_path:
                     response.headers.setdefault("Content-Security-Policy", ADMIN_CSP)
 
             if path.startswith("/admin") and mutating:
@@ -217,7 +218,7 @@ def create_app() -> FastAPI:
     @app.get("/healthz")
     async def healthz():
         """Liveness: process is up. Never touches the database."""
-        return {"status": "ok", "service": "YanMen", "version": "4.0.0"}
+        return {"status": "ok", "service": "YanMen", "version": "4.1.0"}
 
     @app.get("/readyz")
     async def readyz():
@@ -231,7 +232,7 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "service": "YanMen", "version": "4.0.0"}
+        return {"status": "ok", "service": "YanMen", "version": "4.1.0"}
 
     @app.get("/metrics")
     async def metrics_endpoint(request: Request):
@@ -252,8 +253,6 @@ def create_app() -> FastAPI:
                 return PlainTextResponse("forbidden\n", status_code=403)
         return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4")
 
-    @app.get("/admin")
-    @app.get("/admin/")
     async def admin_console(request: Request):
         p = STATIC_DIR / "admin.html"
         if p.exists():
@@ -269,6 +268,9 @@ def create_app() -> FastAPI:
                                     path="/", samesite="strict", httponly=False)
             return response
         return JSONResponse({"error": "admin console not built"}, status_code=404)
+
+    # Console page at the configured path (default /ymconsole), exact match only.
+    app.add_api_route(settings.console_path, admin_console, methods=["GET"])
 
     return app
 

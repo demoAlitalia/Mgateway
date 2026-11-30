@@ -92,6 +92,9 @@ class Settings:
     context_keep_last: int = field(default_factory=lambda: _env_int("GATEWAY_CONTEXT_KEEP_LAST", 2))
     context_max_output: int = field(default_factory=lambda: _env_int("GATEWAY_CONTEXT_MAX_OUTPUT", 16384))
     context_summary_max: int = field(default_factory=lambda: _env_int("GATEWAY_CONTEXT_SUMMARY_MAX", 1024))
+    # Console page path (REST API stays at /admin/*; the page itself is served
+    # at this exact path, no trailing-slash redirect).
+    console_path: str = field(default_factory=lambda: _env("GATEWAY_CONSOLE_PATH", "/ymconsole"))
     # Laya decision engine sidecar
     laya_url: str = field(default_factory=lambda: _env("LAYA_URL", "http://127.0.0.1:9100"))
     laya_api_key: str = field(default_factory=lambda: _env("LAYA_API_KEY", ""))
@@ -124,6 +127,8 @@ class Settings:
             problems.append("GATEWAY_MAX_BODY_BYTES must be positive")
         if self.max_fallback_hops < 0:
             problems.append("GATEWAY_MAX_FALLBACK_HOPS must be >= 0")
+        if not self.console_path.startswith("/") or self.console_path.rstrip("/") == "":
+            problems.append("GATEWAY_CONSOLE_PATH must be a non-empty absolute path")
         return problems
 
 
