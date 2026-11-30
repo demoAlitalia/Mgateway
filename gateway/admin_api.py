@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from . import observability, providers
@@ -513,12 +514,62 @@ async def key_usage(key_id: str, days: int = 7):
     return {"key": key, "days": days, "totals": totals, "per_day": per_day, "per_model": per_model}
 
 
+@router.get("/keys/{key_id}/records")
+async def key_records(key_id: str, days: int = 7, offset: int = 0, limit: int = 50,
+                      model: str | None = None, status: str | None = None):
+    if not get_db().one("SELECT 1 FROM api_keys WHERE key_id = ?", (key_id,)):
+        raise HTTPException(404, "key not found")
+    return observability.key_records(
+        key_id, days=days, offset=offset, limit=min(max(1, limit), 200),
+        model=model, status=status)
+
+
+@router.get("/keys/{key_id}/export.csv")
+async def key_export_csv(key_id: str, days: int = 90):
+    if not get_db().one("SELECT 1 FROM api_keys WHERE key_id = ?", (key_id,)):
+        raise HTTPException(404, "key not found")
+    rows = observability.key_export_rows(key_id, days=days)
+    import csv as _csv
+    import io as _io
+
+    buf = _io.StringIO()
+    if rows:
+        writer = _csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+    data = "\ufeff" + buf.getvalue()
+    return Response(content=data, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="key-{key_id}.csv"'})
+
+
+@router.post("/caches/clear")
+async def clear_caches():
+    from gateway.api import _get_embed_cache, _get_guard_cache
+
+    _get_embed_cache().clear()
+    _get_guard_cache().clear()
+    return {"ok": True}
+
+
+@router.get("/breaker/status")
+async def breaker_status():
+    from . import breaker
+
+    return {"open": breaker.open_providers()}
+
+
 # ---------------------------------------------------------------------------
 # models
 # ---------------------------------------------------------------------------
 
 @router.get("/models")
-async def list_models():
+async def list_models(category: str | None = None):
+    if category:
+        from .categories import effective_category
+
+        rows = get_db().query("SELECT * FROM models ORDER BY model_id ASC")
+        provs = {p["provider_id"]: p for p in get_db().query("SELECT * FROM providers")}
+        return [m for m in rows if effective_category(m, provs.get(m["provider_id"])) == category]
     return get_db().query("SELECT * FROM models ORDER BY model_id ASC")
 
 
@@ -532,6 +583,7 @@ class ModelCreate(BaseModel):
     cache_read_input_cost_per_token: float | None = None
     cache_write_input_cost_per_token: float | None = None
     description: str | None = None
+    category: str | None = None
 
     def validated_costs(self) -> dict:
         """Reject negative / absurd per-token prices (they would distort budgets)."""
@@ -563,6 +615,7 @@ async def create_model(body: ModelCreate):
         cache_read_input_cost_per_token=costs["cache_read_input_cost_per_token"],
         cache_write_input_cost_per_token=costs["cache_write_input_cost_per_token"],
         description=body.description,
+        category=body.category,
     )
     return m
 
@@ -572,12 +625,24 @@ class ModelPatch(BaseModel):
     max_tokens: int | None = None
     input_cost_per_token: float | None = None
     output_cost_per_token: float | None = None
+    cache_read_input_cost_per_token: float | None = None
+    cache_write_input_cost_per_token: float | None = None
     description: str | None = None
+    category: str | None = None
     enabled: int | None = None
 
 
-@router.patch("/models/{model_id}")
+@router.patch("/models")
+async def patch_model_query(model_id: str, body: ModelPatch):
+    return await _patch_model(model_id, body)
+
+
+@router.patch("/models/{model_id:path}")
 async def patch_model(model_id: str, body: ModelPatch):
+    return await _patch_model(model_id, body)
+
+
+async def _patch_model(model_id: str, body: ModelPatch):
     updates, params = [], []
     for field, value in body.model_dump(exclude_none=True).items():
         updates.append(f"{field} = ?")
@@ -590,8 +655,17 @@ async def patch_model(model_id: str, body: ModelPatch):
     return row
 
 
-@router.delete("/models/{model_id}")
+@router.delete("/models")
+async def delete_model_query(model_id: str):
+    return await _delete_model(model_id)
+
+
+@router.delete("/models/{model_id:path}")
 async def delete_model(model_id: str):
+    return await _delete_model(model_id)
+
+
+async def _delete_model(model_id: str):
     n = get_db().execute("DELETE FROM models WHERE model_id = ?", (model_id,))
     if not n:
         raise HTTPException(404, "model not found")

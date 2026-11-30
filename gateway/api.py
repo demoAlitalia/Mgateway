@@ -10,7 +10,9 @@ render in the client's protocol -> observability.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import random
 import uuid
 import time
 import httpx
@@ -18,7 +20,8 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import metrics, observability, providers
+from . import breaker, context_budget, metrics, observability, providers, tokenizer
+from .caches import TTLLRUCache
 from .config import get_settings
 from .db import get_db
 from .conversation import get_or_create_conversation, record_message
@@ -57,6 +60,27 @@ from .security import model_allowed
 from .upstream import UpstreamError, build_headers, call_upstream, get_client, stream_upstream
 
 router = APIRouter()
+
+_guard_cache: TTLLRUCache | None = None
+_embed_cache: TTLLRUCache | None = None
+
+
+def _get_guard_cache() -> TTLLRUCache:
+    global _guard_cache
+    if _guard_cache is None:
+        st = get_settings()
+        _guard_cache = TTLLRUCache("guard", st.guard_cache_size, st.guard_cache_ttl,
+                                   metrics.GUARD_CACHE_HITS)
+    return _guard_cache
+
+
+def _get_embed_cache() -> TTLLRUCache:
+    global _embed_cache
+    if _embed_cache is None:
+        st = get_settings()
+        _embed_cache = TTLLRUCache("embed", st.embed_cache_size, st.embed_cache_ttl,
+                                   metrics.EMBED_CACHE_HITS)
+    return _embed_cache
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +155,29 @@ def _inject_prompts(nreq, model: str, key_id: str) -> None:
     nreq.messages.insert(0, NMessage(role="system", content=prefix))
 
 
+async def _backoff(retries_done: int) -> None:
+    """Exponential backoff with +/-25% jitter between retryable failures."""
+    st = get_settings()
+    if st.retry_base_ms <= 0:
+        return
+    delay = min(st.retry_max_ms, st.retry_base_ms * (2 ** max(0, retries_done - 1))) / 1000.0
+    jitter = delay * 0.25 * (2 * random.random() - 1)
+    await asyncio.sleep(max(0.0, delay + jitter))
+
+
+def _cost_headers(resolved: str, usage, cost: float, key_rec: dict) -> dict:
+    """X-Model / X-Usage-Tokens / X-Cost-Usd / X-Budget-Remaining-Usd."""
+    h = {
+        "X-Model": resolved,
+        "X-Usage-Tokens": str(int(getattr(usage, "total_tokens", 0) or 0)),
+        "X-Cost-Usd": f"{cost:.8f}",
+    }
+    if key_rec.get("max_budget") is not None:
+        spent = (key_rec.get("total_spend") or 0) + cost
+        h["X-Budget-Remaining-Usd"] = f"{max(0.0, key_rec['max_budget'] - spent):.8f}"
+    return h
+
+
 def _observe(protocol: str, model: str, provider: str | None, status: str,
              latency_s: float, usage=None, cost: float = 0.0) -> None:
     metrics.record_request(protocol, model, provider, status, latency_s)
@@ -142,6 +189,12 @@ def _observe(protocol: str, model: str, provider: str | None, status: str,
 
 
 def _estimate_prompt_tokens(nreq) -> int:
+    try:
+        n, _estimated = tokenizer.count_request(nreq, model=getattr(nreq, "model", None))
+        if n > 0:
+            return n
+    except Exception:
+        pass
     total = sum(len(m.content or "") for m in nreq.messages)
     return max(1, total // 4)
 
@@ -225,8 +278,16 @@ async def handle_chat(request: Request, body: dict, protocol: str):
         if state_text:
             try:
                 from .laya_client import laya_request, LayaError
-                g = await laya_request("/v1/guard", {"state": state_text}, timeout=10)
-                ans = g.get("answers") or {}
+
+                cache = _get_guard_cache()
+                cache_key = hashlib.sha256(state_text.encode("utf-8")).hexdigest()
+                ans = cache.get(cache_key)
+                if ans is None:
+                    g = await laya_request("/v1/guard", {"state": state_text}, timeout=10)
+                    ans = g.get("answers") or {}
+                    cache.set(cache_key, ans)
+                else:
+                    cache.hit()
                 j = float((ans.get("jailbreak") or {}).get("noul") or 0)
                 pi = float((ans.get("prompt_injection") or {}).get("noul") or 0)
                 thr = float(get_db().get_setting("guard_threshold", 0.85))
@@ -292,11 +353,34 @@ async def handle_chat(request: Request, body: dict, protocol: str):
         tried = set(chain)
         extra = [m["model_id"] for m in providers.list_models(enabled_only=True)
                  if m["model_id"] not in tried and model_allowed(key_rec, m["model_id"])]
-        budget = max(0, settings.max_fallback_hops - len(chain))
+        budget = max(0, settings.auto_fallback_max)
         if extra and budget:
             take = extra[:budget]
             chain += take
             trail.append(f"auto-fallback: {', '.join(take)}")
+
+    # --- context budget: keep the request inside the model window -----------
+    ctx_headers: dict[str, str] = {}
+    if settings.context_budget and chain:
+        budget_model = None
+        budget_provider = None
+        for cid in chain:
+            budget_model = providers.get_model(cid)
+            if budget_model:
+                budget_provider = providers.get_provider(budget_model["provider_id"])
+                break
+        if budget_model:
+            try:
+                ctx = await context_budget.enforce_budget(
+                    nreq, model_id=budget_model["model_id"], provider=budget_provider)
+                if ctx is not None:
+                    ctx_headers = ctx.headers()
+                    if ctx.trimmed:
+                        trail.append(f"context-budget: {ctx.strategy} {ctx.used}/{ctx.limit}")
+            except HTTPException:
+                raise
+            except Exception:
+                pass  # budget failure must never take the gateway down
 
     # --- conversation bookkeeping (opt-in via header) -----------------------
     conv_id = request.headers.get("x-conversation-id") or None
@@ -332,6 +416,7 @@ async def handle_chat(request: Request, body: dict, protocol: str):
                 _stream_pipeline(
                     client, request, body, nreq, chain, trail, protocol, key_rec,
                     request_id, requested_model, conv_id, started, reserve_amount,
+                    ctx_headers,
                 ),
                 timeout=settings.request_deadline,
             )
@@ -339,6 +424,7 @@ async def handle_chat(request: Request, body: dict, protocol: str):
             _nonstream_pipeline(
                 client, request, body, nreq, chain, trail, protocol, key_rec,
                 request_id, requested_model, conv_id, started, reserve_amount,
+                ctx_headers,
             ),
             timeout=settings.request_deadline,
         )
@@ -359,7 +445,7 @@ async def handle_chat(request: Request, body: dict, protocol: str):
         return _error(protocol, 504, msg)
 
 
-MAX_ATTEMPTS_TOTAL = 6  # hard ceiling across the whole fallback chain
+MAX_ATTEMPTS_TOTAL = 6  # fallback ceiling if GATEWAY_MAX_ATTEMPTS is unset
 
 
 async def _attempt_loop(client, nreq, chain, trail, key_rec):
@@ -371,6 +457,7 @@ async def _attempt_loop(client, nreq, chain, trail, key_rec):
     """
     attempted: set[str] = set()
     attempts = 0
+    max_attempts = max(1, get_settings().max_attempts)
     for model_id in chain:
         mrow = providers.get_model(model_id)
         if mrow is None:
@@ -380,15 +467,25 @@ async def _attempt_loop(client, nreq, chain, trail, key_rec):
         if provider is None or not provider.get("enabled"):
             trail.append(f"skip:{model_id} (provider disabled)")
             continue
+        if not breaker.allow(provider["provider_id"]):
+            trail.append(f"skip:{model_id} (circuit open)")
+            continue
         creds = providers.ordered_credentials(
             provider["provider_id"], exclude=attempted,
             limit=get_settings().max_credential_attempts,
         )
         if not creds:
-            trail.append(f"skip:{model_id} (no available credential)")
-            continue
+            # transient-cooldown probe: single-key providers need not be
+            # hard-down for the whole 5xx cooldown window.
+            creds = providers.ordered_credentials(
+                provider["provider_id"], exclude=attempted, limit=1, probe=True)
+            if creds:
+                trail.append(f"probe:{model_id} (transient cooldown)")
+            else:
+                trail.append(f"skip:{model_id} (no available credential)")
+                continue
         for cred in creds:
-            if attempts >= MAX_ATTEMPTS_TOTAL:
+            if attempts >= max_attempts:
                 trail.append("attempt budget exhausted")
                 return
             attempted.add(cred["credential_id"])
@@ -399,11 +496,13 @@ async def _attempt_loop(client, nreq, chain, trail, key_rec):
 async def _nonstream_pipeline(
     client, request, body, nreq, chain, trail, protocol, key_rec,
     request_id, requested_model, conv_id, started, reserve_amount=0.0,
+    ctx_headers: dict[str, str] | None = None,
 ):
     settings = get_settings()
     key_id = key_rec["key_id"]
     last_error: UpstreamError | None = None
     orig_msgs = list(nreq.messages)
+    attempts_so_far = 0
 
     async for mrow, provider, cred in _attempt_loop(client, nreq, chain, trail, key_rec):
         nreq.messages = list(orig_msgs)
@@ -424,6 +523,7 @@ async def _nonstream_pipeline(
             last_error = exc
             metrics.record_upstream(provider["provider_id"], provider["protocol"],
                                     time.monotonic() - upstream_started, exc.status_code)
+            breaker.record_failure(provider["provider_id"], exc.status_code)
             providers.report_credential_result(cred["credential_id"], success=False, status_code=exc.status_code)
             trail.append(f"fail:{mrow['model_id']}@{provider['provider_id']} "
                          f"cred:{cred.get('label')} HTTP {exc.status_code}")
@@ -432,7 +532,11 @@ async def _nonstream_pipeline(
                 # Replaying it on every other provider only burns quota.
                 trail.append("non-retryable upstream error: stopping fallback")
                 break
+            metrics.FALLBACK_HOPS.inc({"protocol": protocol})
+            await _backoff(attempts_so_far)
+            attempts_so_far += 1
             continue
+        breaker.record_success(provider["provider_id"])
         providers.report_credential_result(cred["credential_id"], success=True)
         metrics.record_upstream(provider["provider_id"], provider["protocol"],
                                 time.monotonic() - upstream_started, 200)
@@ -455,6 +559,12 @@ async def _nonstream_pipeline(
         observability.charge_key(key_id, cost, reserved=reserve_amount)
         _observe(protocol, resolved, provider["provider_id"], "success",
                  latency_ms / 1000, nresp.usage, cost)
+        try:
+            from .categories import effective_category
+
+            metrics.CATEGORY_REQUESTS.inc({"category": effective_category(mrow, provider)})
+        except Exception:
+            pass
         observability.write_request_log(
             request_id=request_id, key_id=key_id, protocol=protocol,
             requested_model=requested_model, resolved_model=resolved,
@@ -472,7 +582,9 @@ async def _nonstream_pipeline(
         )
         if conv_id and nresp.content:
             record_message(conv_id, "assistant", nresp.content, nresp.usage.completion_tokens, cost, resolved, key_id)
-        headers = {"X-Request-Id": request_id}
+        headers = {"X-Request-Id": request_id,
+                   **_cost_headers(resolved, nresp.usage, cost, key_rec),
+                   **(ctx_headers or {})}
         if conv_id:
             headers["X-Conversation-Id"] = conv_id
         return JSONResponse(out_body, headers=headers)
@@ -508,6 +620,7 @@ async def _nonstream_pipeline(
 async def _stream_pipeline(
     client, request, body, nreq, chain, trail, protocol, key_rec,
     request_id, requested_model, conv_id, started, reserve_amount=0.0,
+    ctx_headers: dict[str, str] | None = None,
 ):
     settings = get_settings()
     key_id = key_rec["key_id"]
@@ -517,12 +630,14 @@ async def _stream_pipeline(
     resolved = requested_model
     provider_id = None
     credential_id = None
+    attempts_so_far = 0
 
     async for mrow, provider, cred in _attempt_loop(client, nreq, chain, trail, key_rec):
         nreq.messages = list(orig_msgs)
         nreq.model = mrow["upstream_model"]
         _inject_prompts(nreq, mrow["model_id"], key_id)
         agen = None
+        upstream_started = time.monotonic()
         try:
             agen = stream_upstream(
                 client,
@@ -539,12 +654,16 @@ async def _stream_pipeline(
             last_error = exc
             metrics.record_upstream(provider["provider_id"], provider["protocol"],
                                     time.monotonic() - upstream_started, exc.status_code)
+            breaker.record_failure(provider["provider_id"], exc.status_code)
             providers.report_credential_result(cred["credential_id"], success=False, status_code=exc.status_code)
             trail.append(f"fail:{mrow['model_id']}@{provider['provider_id']} "
                          f"cred:{cred.get('label')} HTTP {exc.status_code}")
             if not _retryable(exc.status_code):
                 trail.append("non-retryable upstream error: stopping fallback")
                 break
+            metrics.FALLBACK_HOPS.inc({"protocol": protocol})
+            await _backoff(attempts_so_far)
+            attempts_so_far += 1
             continue
 
         if first is None:
@@ -555,15 +674,26 @@ async def _stream_pipeline(
                 except Exception:
                     pass
             last_error = UpstreamError(502, "upstream returned an empty stream")
+            breaker.record_failure(provider["provider_id"], 502)
             providers.report_credential_result(cred["credential_id"], success=False, status_code=502)
             trail.append(f"fail:{mrow['model_id']}@{provider['provider_id']} empty stream")
+            metrics.FALLBACK_HOPS.inc({"protocol": protocol})
+            await _backoff(attempts_so_far)
+            attempts_so_far += 1
             continue
 
         # success — from here the stream is committed to this upstream
         resolved = mrow["model_id"]
         provider_id = provider["provider_id"]
         credential_id = cred["credential_id"]
+        breaker.record_success(provider["provider_id"])
         providers.report_credential_result(credential_id, success=True)
+        try:
+            from .categories import effective_category
+
+            metrics.CATEGORY_REQUESTS.inc({"category": effective_category(mrow, provider)})
+        except Exception:
+            pass
         if protocol == "openai":
             renderer = OpenAIStreamRenderer(requested_model)
         else:
@@ -671,6 +801,7 @@ async def _stream_pipeline(
                 "X-Accel-Buffering": "no",
                 "X-Request-Id": request_id,
                 **({"X-Conversation-Id": conv_id} if conv_id else {}),
+                **(ctx_headers or {}),
             },
         )
 
@@ -728,7 +859,13 @@ async def anthropic_messages(request: Request):
 # estimates locally with the CJK-aware estimator.
 # ---------------------------------------------------------------------------
 
-def _count_estimate(nreq) -> int:
+def _count_estimate(nreq, model: str | None = None) -> int:
+    try:
+        n, _estimated = tokenizer.count_request(nreq, model=model)
+        if n > 0:
+            return n
+    except Exception:
+        pass
     parts = []
     for m in nreq.messages:
         if m.content:
@@ -809,7 +946,7 @@ async def count_tokens(request: Request):
             providers.report_credential_result(credential_id, success=False, status_code=None)
 
     # local estimate fallback
-    n = _count_estimate(nreq)
+    n = _count_estimate(nreq, model=requested_model)
     record_tokens(key_id, n, key_rec.get("rate_limit_tpm"))
     observability.write_request_log(
         request_id=request_id, key_id=key_id, protocol="count_tokens",
@@ -875,6 +1012,27 @@ async def embeddings(request: Request):
     if body.get("dimensions"):
         payload["dimensions"] = body["dimensions"]
 
+    cache = _get_embed_cache()
+    cache_key = hashlib.sha256(
+        json.dumps([requested_model, inputs, body.get("dimensions"),
+                    body.get("encoding_format")], sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
+    cached = cache.get(cache_key)
+    if cached is not None:
+        cache.hit()
+        latency_ms = (time.monotonic() - started) * 1000
+        observability.write_request_log(
+            request_id=request_id, key_id=key_id, protocol="embeddings",
+            requested_model=requested_model, resolved_model=mrow["model_id"],
+            provider_id=provider["provider_id"], credential_id=None,
+            status="success", status_code=200, latency_ms=latency_ms,
+            prompt_tokens=0, completion_tokens=0, cost=0.0,
+            error=None, rule_trail=["cache hit"],
+            request_body={"model": requested_model, "inputs": len(inputs)},
+            response_body={"cache": "hit", "vectors": len(cached.get("data", []))},
+            body_limit=settings.log_body_limit)
+        return JSONResponse(dict(cached), headers={"X-Cache": "HIT"})
+
     last_error = None
     for _ in range(2):  # up to two credential picks
         cred = providers.pick_credential(provider["provider_id"])
@@ -926,6 +1084,7 @@ async def embeddings(request: Request):
             request_id=request_id, key_id=key_id, model=mrow["model_id"], conversation_id=None,
             prompt_tokens=p, completion_tokens=0, latency_ms=latency_ms,
             status="success", cost=cost, error=None)
+        cache.set(cache_key, obj)
         return JSONResponse(obj)
 
     upstream_status = last_error.status_code if last_error else None

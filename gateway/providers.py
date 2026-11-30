@@ -189,13 +189,17 @@ def list_providers() -> list[dict]:
     return out
 
 
-def create_provider(name: str, protocol: str, api_base: str, *, provider_id: str | None = None) -> dict:
+def create_provider(name: str, protocol: str, api_base: str, *,
+                     provider_id: str | None = None, category: str | None = None) -> dict:
+    from .categories import infer_category
+
     db = get_db()
     pid = provider_id or new_id("prov")
+    category = category or infer_category(api_base)
     db.execute(
-        "INSERT INTO providers (provider_id, name, protocol, api_base, enabled, created_at) "
-        "VALUES (?, ?, ?, ?, 1, ?)",
-        (pid, name, protocol, api_base, now_iso()),
+        "INSERT INTO providers (provider_id, name, protocol, api_base, category, enabled, created_at) "
+        "VALUES (?, ?, ?, ?, ?, 1, ?)",
+        (pid, name, protocol, api_base, category, now_iso()),
     )
     return db.one("SELECT * FROM providers WHERE provider_id = ?", (pid,))
 
@@ -299,23 +303,38 @@ def pick_credential(provider_id: str) -> dict | None:
     return random.choices(pool, weights=weights, k=1)[0]
 
 
+def _cooldown_remaining(cred: dict) -> float:
+    until = cred.get("cooldown_until")
+    if not until:
+        return 0.0
+    try:
+        return max(0.0, (datetime.fromisoformat(until) - datetime.now(timezone.utc)).total_seconds())
+    except (ValueError, TypeError):
+        return 0.0
+
+
 def ordered_credentials(provider_id: str, exclude: set[str] | None = None,
-                        limit: int | None = None) -> list[dict]:
+                        limit: int | None = None, probe: bool = False) -> list[dict]:
     """Credentials to try for one request, priority then weight order.
 
-    Unlike :func:`pick_credential` this is deterministic and skips ids already
-    attempted in this request, so a retry can never hit the same key twice.
+    ``probe=True`` (used only when nothing else is available) lets through a
+    credential whose cooldown is the *transient* 5xx kind, so a single-key
+    provider is not hard-down for the whole window; 401/429 cooldowns (auth /
+    rate-limit) are never probed.
     """
+    from .config import get_settings
+
     exclude = exclude or set()
-    creds = [
-        _decrypt_credential(c)
-        for c in get_db().query(
-            "SELECT * FROM credentials WHERE provider_id = ? AND enabled = 1 "
-            "ORDER BY priority ASC, created_at ASC",
-            (provider_id,),
-        )
-        if not _in_cooldown(c) and c["credential_id"] not in exclude
-    ]
+    rows = [_decrypt_credential(c) for c in get_db().query(
+        "SELECT * FROM credentials WHERE provider_id = ? AND enabled = 1 "
+        "ORDER BY priority ASC, created_at ASC",
+        (provider_id,),
+    )]
+    creds = [c for c in rows if not _in_cooldown(c) and c["credential_id"] not in exclude]
+    if not creds and probe and get_settings().cooldown_probe:
+        probe_window = get_settings().cooldown_5xx + 2.0
+        creds = [c for c in rows if c["credential_id"] not in exclude
+                 and 0 < _cooldown_remaining(c) <= probe_window]
     if limit is not None:
         creds = creds[:limit]
     return creds
@@ -391,16 +410,18 @@ def create_model(
     cache_write_input_cost_per_token: float | None = None,
     description: str | None = None,
     display_name: str | None = None,
+    category: str | None = None,
 ) -> dict:
     db = get_db()
+    # category=None means "inherit provider"; never clobber an explicit value.
     db.execute(
         "INSERT OR REPLACE INTO models (model_id, provider_id, upstream_model, display_name, max_tokens, "
         "input_cost_per_token, output_cost_per_token, cache_read_input_cost_per_token, "
-        "cache_write_input_cost_per_token, description, enabled, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+        "cache_write_input_cost_per_token, description, category, enabled, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
         (model_id, provider_id, upstream_model, display_name, max_tokens,
          input_cost_per_token, output_cost_per_token, cache_read_input_cost_per_token,
-         cache_write_input_cost_per_token, description, now_iso()),
+         cache_write_input_cost_per_token, description, category, now_iso()),
     )
     return db.one("SELECT * FROM models WHERE model_id = ?", (model_id,))
 

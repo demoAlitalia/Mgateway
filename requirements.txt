@@ -41,3 +41,10 @@ PyYAML==6.0.4
 cryptography==50.0.2
 cffi==2.1.1
 pycparser==3.12
+
+# --- Exact token counting (gateway/tokenizer.py) ----------------------------
+# tiktoken is optional at runtime: when absent the gateway falls back to a
+# CJK-aware character estimate. Pinned so dev/prod behave identically.
+tiktoken==0.14.0
+regex==2026.11.30
+requests==2.34.2

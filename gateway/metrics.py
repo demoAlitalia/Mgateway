@@ -112,6 +112,28 @@ STREAM_ABORTS = _register(Counter(
     "gateway_stream_aborted_total", "Streams aborted before completion", ("reason",)))
 TASK_FAILURES = _register(Counter(
     "gateway_background_task_failures_total", "Background task failures", ("task",)))
+BREAKER_OPENS = _register(Counter(
+    "gateway_breaker_opens_total", "Circuit breaker opens", ("provider",)))
+BREAKER_REJECTS = _register(Counter(
+    "gateway_breaker_rejects_total", "Requests skipped because circuit open", ("provider",)))
+EMBED_CACHE_HITS = _register(Counter(
+    "gateway_embeddings_cache_hits_total", "Embeddings cache hits"))
+GUARD_CACHE_HITS = _register(Counter(
+    "gateway_guard_cache_hits_total", "Guard cache hits"))
+AUTH_CACHE_HITS = _register(Counter(
+    "gateway_auth_cache_hits_total", "Auth positive-lookup cache hits"))
+LOG_DROPPED = _register(Counter(
+    "gateway_logs_dropped_total", "Log rows dropped (queue full)"))
+LOG_WRITE_ERRORS = _register(Counter(
+    "gateway_log_write_errors_total", "Log batch write failures"))
+LOG_QUEUE_DEPTH = _register(Gauge(
+    "gateway_log_queue_depth", "Current async log queue depth"))
+FALLBACK_HOPS = _register(Counter(
+    "gateway_fallback_hops_total", "Fallback hops taken (0 = first attempt succeeded)", ("protocol",)))
+CONTEXT_TRIMS = _register(Counter(
+    "gateway_context_budget_trims_total", "Context budget trims", ("strategy",)))
+CATEGORY_REQUESTS = _register(Counter(
+    "gateway_requests_by_category_total", "Requests by provider category", ("category",)))
 
 
 def record_request(protocol: str, model: str, provider: str | None,

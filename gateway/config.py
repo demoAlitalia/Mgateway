@@ -59,6 +59,39 @@ class Settings:
         in ("1", "true", "yes", "on"))
     enable_docs: bool = field(
         default_factory=lambda: _env("GATEWAY_ENABLE_DOCS", "0").lower() in ("1", "true", "yes", "on"))
+    # --- retry / circuit breaker (ported from v3.1.0) ---
+    retry_base_ms: int = field(default_factory=lambda: _env_int("GATEWAY_RETRY_BASE_MS", 120))
+    retry_max_ms: int = field(default_factory=lambda: _env_int("GATEWAY_RETRY_MAX_MS", 1000))
+    breaker_threshold: int = field(default_factory=lambda: _env_int("GATEWAY_BREAKER_THRESHOLD", 5))
+    breaker_cooldown: int = field(default_factory=lambda: _env_int("GATEWAY_BREAKER_COOLDOWN", 30))
+    cooldown_probe: bool = field(
+        default_factory=lambda: _env("GATEWAY_COOLDOWN_PROBE", "1").lower() in ("1", "true", "yes", "on"))
+    max_attempts: int = field(default_factory=lambda: _env_int("GATEWAY_MAX_ATTEMPTS", 6))
+    auto_fallback_max: int = field(default_factory=lambda: _env_int("GATEWAY_AUTO_FALLBACK_MAX", 4))
+    # --- caches (ported from v3.1.0) ---
+    embed_cache_ttl: int = field(default_factory=lambda: _env_int("GATEWAY_EMBED_CACHE_TTL", 300))
+    embed_cache_size: int = field(default_factory=lambda: _env_int("GATEWAY_EMBED_CACHE_SIZE", 256))
+    guard_cache_ttl: int = field(default_factory=lambda: _env_int("GATEWAY_GUARD_CACHE_TTL", 60))
+    guard_cache_size: int = field(default_factory=lambda: _env_int("GATEWAY_GUARD_CACHE_SIZE", 512))
+    # --- tokenizer (ported from v3.1.0) ---
+    tokenizer_enabled: bool = field(
+        default_factory=lambda: _env("GATEWAY_TOKENIZER", "1").lower() not in ("0", "false", "off"))
+    tokenizer_encoding: str = field(default_factory=lambda: _env("GATEWAY_TOKENIZER_ENCODING", "cl100k_base"))
+    # --- async batch log writer (ported from v3.1.0, with shutdown flush) ---
+    log_async: bool = field(
+        default_factory=lambda: _env("GATEWAY_LOG_ASYNC", "1").lower() not in ("0", "false", "off"))
+    log_batch_size: int = field(default_factory=lambda: _env_int("GATEWAY_LOG_BATCH_SIZE", 50))
+    log_flush_ms: int = field(default_factory=lambda: _env_int("GATEWAY_LOG_FLUSH_MS", 100))
+    log_queue_size: int = field(default_factory=lambda: _env_int("GATEWAY_LOG_QUEUE_SIZE", 5000))
+    # --- context budget (ported from v3.1.0, fixes baked in; off by default) ---
+    context_budget: bool = field(
+        default_factory=lambda: _env("GATEWAY_CONTEXT_BUDGET", "0").lower() in ("1", "true", "yes", "on"))
+    context_upstream: str = field(default_factory=lambda: _env("GATEWAY_CONTEXT_UPSTREAM", ""))
+    context_mode: str = field(default_factory=lambda: _env("GATEWAY_CONTEXT_MODE", "trim"))
+    context_reserve: int = field(default_factory=lambda: _env_int("GATEWAY_CONTEXT_RESERVE", 2048))
+    context_keep_last: int = field(default_factory=lambda: _env_int("GATEWAY_CONTEXT_KEEP_LAST", 2))
+    context_max_output: int = field(default_factory=lambda: _env_int("GATEWAY_CONTEXT_MAX_OUTPUT", 16384))
+    context_summary_max: int = field(default_factory=lambda: _env_int("GATEWAY_CONTEXT_SUMMARY_MAX", 1024))
     # Laya decision engine sidecar
     laya_url: str = field(default_factory=lambda: _env("LAYA_URL", "http://127.0.0.1:9100"))
     laya_api_key: str = field(default_factory=lambda: _env("LAYA_API_KEY", ""))

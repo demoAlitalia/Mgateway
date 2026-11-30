@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
-from . import admin_api, metrics, tasks
+from . import admin_api, log_writer, metrics, tasks
 from .api import router as api_router
 from .config import get_settings
 from .db import get_db, init_db, now_iso
@@ -103,11 +103,13 @@ async def lifespan(app: FastAPI):
             "(refusing to start on a possibly corrupt database)"
         )
     init_client()
+    log_writer.start()
     tasks.start_all()
     try:
         yield
     finally:
         await tasks.stop_all()
+        log_writer.stop()
         await close_client()
         db.checkpoint("TRUNCATE")
         db.close()
@@ -127,7 +129,7 @@ def create_app() -> FastAPI:
         title="YanMen Unified Model Gateway",
         description="One endpoint for every model: OpenAI & Anthropic protocols, "
                     "credential pools, routing rules, fallbacks, observability.",
-        version="2.4.0",
+        version="4.0.0",
         docs_url="/docs" if settings.enable_docs else None,
         redoc_url="/redoc" if settings.enable_docs else None,
         openapi_url="/openapi.json" if settings.enable_docs else None,
@@ -215,7 +217,7 @@ def create_app() -> FastAPI:
     @app.get("/healthz")
     async def healthz():
         """Liveness: process is up. Never touches the database."""
-        return {"status": "ok", "service": "YanMen", "version": "2.4.0"}
+        return {"status": "ok", "service": "YanMen", "version": "4.0.0"}
 
     @app.get("/readyz")
     async def readyz():
@@ -229,7 +231,7 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "service": "YanMen", "version": "2.4.0"}
+        return {"status": "ok", "service": "YanMen", "version": "4.0.0"}
 
     @app.get("/metrics")
     async def metrics_endpoint(request: Request):

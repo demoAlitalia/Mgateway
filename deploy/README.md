@@ -9,7 +9,7 @@
 | 项目根目录 | `/Users/michael_lu/WorkSpace/Code/MGateway` |
 | 监听地址 | `127.0.0.1:9000`(默认仅本机可访问) |
 | 管理控制台 | <http://127.0.0.1:9000/admin> |
-| 版本 | 2.4.0(2026-11-27 安全/可观测性版,见 `CHANGELOG.md`) |
+| 版本 | 4.0.0(2026-11-30 整合版,见 `CHANGELOG.md`) |
 | 健康检查 | `/healthz`(存活)、`/readyz`(就绪,探 DB) |
 | 指标 | `/metrics`(Prometheus,loopback 或 Basic 认证) |
 | 后台任务 | `/admin/tasks`(余额刷新/日志清理/每日备份) |
@@ -154,6 +154,15 @@ curl http://127.0.0.1:9000/v1/chat/completions \
 | `GATEWAY_ENABLE_DOCS` | 未设(0) | 是否开放 `/docs`、`/redoc`、`/openapi.json` |
 | `GATEWAY_MASTER_KEY` | 自动生成 `data/.master.key` | 上游凭据加密主密钥(base64 32 字节) |
 | `GATEWAY_KEY_PEPPER` | 从主密钥派生 | API Key HMAC 的 pepper |
+| `GATEWAY_TOKENIZER` / `_ENCODING` | 1 / cl100k_base | tiktoken 精确分词(缺失时回退估算) |
+| `GATEWAY_BREAKER_THRESHOLD` / `_COOLDOWN` | 5 / 30s | 供应商熔断(401/429 不计入) |
+| `GATEWAY_RETRY_BASE_MS` / `_MAX_MS` | 120 / 1000 | 可重试错误退避(0 关闭) |
+| `GATEWAY_MAX_ATTEMPTS` / `AUTO_FALLBACK_MAX` | 6 / 4 | 尝试上限 / 自动兜底追加数上限 |
+| `GATEWAY_EMBED_CACHE_TTL` / `_SIZE` | 300 / 256 | 向量结果缓存(0 关闭) |
+| `GATEWAY_GUARD_CACHE_TTL` / `_SIZE` | 60 / 512 | 护栏判定缓存(只缓存答案) |
+| `GATEWAY_LOG_ASYNC` / `_BATCH_SIZE` / `_FLUSH_MS` / `_QUEUE_SIZE` | 1 / 50 / 100 / 5000 | 批量异步写日志 |
+| `GATEWAY_CONTEXT_BUDGET` | 0 | 上下文预算(trim/reject);1 开启 |
+| `GATEWAY_CONTEXT_MODE` / `_RESERVE` / `_KEEP_LAST` / `_MAX_OUTPUT` | trim / 2048 / 2 / 16384 | 预算策略参数 |
 
 > **启动会校验配置**:`UI_PASSWORD` 为 `admin` 或短于 12 位、端口越界、超时非正数都会直接拒绝启动。
 > 默认监听已改为 `127.0.0.1`。

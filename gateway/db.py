@@ -97,6 +97,7 @@ SCHEMA = [
         name TEXT,
         protocol TEXT NOT NULL DEFAULT 'openai',
         api_base TEXT NOT NULL,
+        category TEXT,
         enabled INTEGER DEFAULT 1,
         created_at TEXT
     )""",
@@ -128,6 +129,7 @@ SCHEMA = [
         cache_read_input_cost_per_token REAL,
         cache_write_input_cost_per_token REAL,
         description TEXT,
+        category TEXT,
         enabled INTEGER DEFAULT 1,
         created_at TEXT
     )""",
@@ -284,6 +286,15 @@ class Database:
             cur = c.execute(sql, params)
             return cur.rowcount
 
+    def execute_many(self, sql: str, seq) -> int:
+        """Insert many rows in a single transaction (batch log writer)."""
+        rows = list(seq)
+        if not rows:
+            return 0
+        with self.tx() as c:
+            c.executemany(sql, rows)
+            return len(rows)
+
     def checkpoint(self, mode: str = "TRUNCATE") -> None:
         try:
             self.conn().execute(f"PRAGMA wal_checkpoint({mode})")
@@ -317,6 +328,8 @@ class Database:
                           "ALTER TABLE credentials ADD COLUMN cookie_enc TEXT",
                           "ALTER TABLE models ADD COLUMN cache_read_input_cost_per_token REAL",
                           "ALTER TABLE models ADD COLUMN cache_write_input_cost_per_token REAL",
+                          "ALTER TABLE providers ADD COLUMN category TEXT",
+                          "ALTER TABLE models ADD COLUMN category TEXT",
                           "ALTER TABLE usage_snapshots ADD COLUMN quota REAL",
                           "ALTER TABLE usage_snapshots ADD COLUMN kind TEXT",
                           "ALTER TABLE usage_snapshots ADD COLUMN usage_pct REAL",

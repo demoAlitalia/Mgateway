@@ -1,5 +1,63 @@
 # Changelog
 
+## [4.0.0] - 2026-11-30
+
+整合 2.4.0(安全/计费/交付基线)与 3.1.0(运行时/规模化)两个分叉,以 2.4.0 为骨架
+移植 3.1.0 的运行时能力并修复其已知缺陷。详细比对见 `docs/COMPARISON-v3.1.0.md`。
+
+### 从 3.1.0 移植(均已修复已知缺陷)
+
+- **批量日志写入** `gateway/log_writer.py`:有界队列 + 批量事务 + 读前 flush + 满队列
+  丢弃计数。修复:线程实现(读接口可同步 flush)、关闭时排空、失败批次逐行兜底。
+- **精确分词** `gateway/tokenizer.py`:tiktoken(cl100k_base/o200k_base 按模型选择)+
+  失败重试(30s 退避)+ CJK 估算兜底;请求计数含 tool schema。`count_tokens` 与
+  usage 缺失估算均已接入。
+- **embeddings 缓存**:`(model, inputs, dimensions, format)` TTL+LRU,命中返回
+  `X-Cache: HIT` 且 cost=0;可 `/admin/caches/clear` 清空。
+- **护栏判定缓存**:只缓存答案不缓存结论,阈值每次现读现比,改阈值立即生效。
+- **供应商熔断** `gateway/breaker.py`(重写):closed→open→half-open 单探针;401/403/429
+  **不计入**;成功只闭合探针,不再被在途请求误关。`/admin/breaker/status` 可查。
+- **瞬态冷却探针 + 指数退避抖动**:单凭据供应商 5xx 冷却期间可带探针重试(401/429 严格不探);
+  可重试错误之间 120ms→1s ±25% 退避(`GATEWAY_RETRY_BASE_MS/_MAX_MS`)。
+- **类别体系** `gateway/categories.py`:local/cloud 自动推断,provider/model 可覆盖,
+  `/v1/models?category=`、`/admin/providers|models?category=`、`overview.models_local/cloud`、
+  `stats.per_category` 与 `gateway_requests_by_category_total`。
+- **按 Key 对账**:`/admin/keys/{id}/records`(分页/筛选/汇总)+ `/admin/keys/{id}/export.csv`
+  (UTF-8 BOM)。
+- **`model_id` 含 `/` 可改删**:`/admin/models/{model_id:path}` 与 `?model_id=` 两种形式。
+- **成本/用量响应头**:非流式生成响应新增 `X-Model`、`X-Usage-Tokens`、`X-Cost-Usd`、
+  `X-Budget-Remaining-Usd`。
+- **上下文预算** `gateway/context_budget.py`(默认关,`GATEWAY_CONTEXT_BUDGET=1` 启用):
+  trim/reject 两种策略 + 工具结果占位 + 丢最旧单元(工具配对)。修复:异步窗口发现、
+  **不再把 max_tokens<8 放大到 16k**、丢单元不产生孤儿 tool 消息。
+
+### 保留的 2.4.0 安全/计费基线(3.1.0 缺失,未回退)
+
+凭据 AES-256-GCM 加密、API Key HMAC+pepper 全哈希、预算原子预留、cache token 分档计价、
+流式断连/空流/in-band error 语义、SSE 多行/CRLF 合规、上游 401/403→502 遮蔽、4xx 停止回退、
+CSRF/审计/安全头、SSRF 出站策略、任务 supervisor、每日备份、wheel/Docker/CI。
+
+### 尚未合并(下一批,详见 COMPARISON 文档)
+
+- Redis 共享状态(多实例限流/并发/熔断 + 任务选主)——需本地镜像修复降级清零
+- PostgreSQL 后端(需用显式 SQL 构造器替代正则改写)
+- OpenTelemetry(需 set_tracer_provider + traceparent 传播)
+- Laya 真实 322M 模型双引擎(本机无 GPU,保留 heuristic sidecar)
+- Prometheus/Grafana 资产 + Alertmanager、控制台拆模块/虚拟滚动
+
+### 配置新增
+
+`GATEWAY_RETRY_BASE_MS`/`GATEWAY_RETRY_MAX_MS`/`GATEWAY_BREAKER_THRESHOLD`/
+`GATEWAY_BREAKER_COOLDOWN`/`GATEWAY_COOLDOWN_PROBE`/`GATEWAY_MAX_ATTEMPTS`/
+`GATEWAY_AUTO_FALLBACK_MAX`/`GATEWAY_EMBED_CACHE_TTL|SIZE`/`GATEWAY_GUARD_CACHE_TTL|SIZE`/
+`GATEWAY_TOKENIZER|ENCODING`/`GATEWAY_LOG_ASYNC|BATCH_SIZE|FLUSH_MS|QUEUE_SIZE`/
+`GATEWAY_CONTEXT_BUDGET|UPSTREAM|MODE|RESERVE|KEEP_LAST|MAX_OUTPUT|SUMMARY_MAX`
+
+### 测试
+
+gateway **104 passed** + laya **94 passed**;新增 `tests/test_v4.py`(10 个:熔断/缓存/类别/
+分词/成本头/对账/model_id 含斜杠/embedding 缓存/上下文预算工具配对与 clamp)。
+
 ## [2.4.0] - 2026-11-27
 
 安全与可观测性批量落地(路线图 P0-6 / P1-11~P1-23 / P2 的主要项)。
