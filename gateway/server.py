@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
-from . import admin_api, log_writer, metrics, strata_monitor, tasks
+from . import admin_api, log_writer, metrics, tasks
 from .api import router as api_router
 from .config import get_settings
 from .db import get_db, init_db, now_iso
@@ -129,7 +129,7 @@ def create_app() -> FastAPI:
         title="YanMen Unified Model Gateway",
         description="One endpoint for every model: OpenAI & Anthropic protocols, "
                     "credential pools, routing rules, fallbacks, observability.",
-        version="4.2.0",
+        version="4.3.0",
         docs_url="/docs" if settings.enable_docs else None,
         redoc_url="/redoc" if settings.enable_docs else None,
         openapi_url="/openapi.json" if settings.enable_docs else None,
@@ -144,7 +144,7 @@ def create_app() -> FastAPI:
     tasks.register("log-retention", _log_retention_once, 6 * 3600)
     tasks.register("usage-refresh", _usage_refresh_once, _usage_interval)
     tasks.register("daily-backup", _daily_backup_once, 24 * 3600)
-    tasks.register("strata-probe", strata_monitor.probe_once, 10)
+
 
     @app.middleware("http")
     async def gateway_middleware(request: Request, call_next):
@@ -219,7 +219,7 @@ def create_app() -> FastAPI:
     @app.get("/healthz")
     async def healthz():
         """Liveness: process is up. Never touches the database."""
-        return {"status": "ok", "service": "YanMen", "version": "4.2.0"}
+        return {"status": "ok", "service": "YanMen", "version": "4.3.0"}
 
     @app.get("/readyz")
     async def readyz():
@@ -233,7 +233,7 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "service": "YanMen", "version": "4.2.0"}
+        return {"status": "ok", "service": "YanMen", "version": "4.3.0"}
 
     @app.get("/metrics")
     async def metrics_endpoint(request: Request):

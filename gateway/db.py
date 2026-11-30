@@ -130,6 +130,7 @@ SCHEMA = [
         cache_write_input_cost_per_token REAL,
         description TEXT,
         category TEXT,
+        context_length INTEGER,
         enabled INTEGER DEFAULT 1,
         created_at TEXT
     )""",
@@ -330,6 +331,7 @@ class Database:
                           "ALTER TABLE models ADD COLUMN cache_write_input_cost_per_token REAL",
                           "ALTER TABLE providers ADD COLUMN category TEXT",
                           "ALTER TABLE models ADD COLUMN category TEXT",
+                          "ALTER TABLE models ADD COLUMN context_length INTEGER",
                           "ALTER TABLE usage_snapshots ADD COLUMN quota REAL",
                           "ALTER TABLE usage_snapshots ADD COLUMN kind TEXT",
                           "ALTER TABLE usage_snapshots ADD COLUMN usage_pct REAL",

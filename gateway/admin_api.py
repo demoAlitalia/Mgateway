@@ -591,6 +591,7 @@ class ModelCreate(BaseModel):
     cache_write_input_cost_per_token: float | None = None
     description: str | None = None
     category: str | None = None
+    context_length: int | None = None
 
     def validated_costs(self) -> dict:
         """Reject negative / absurd per-token prices (they would distort budgets)."""
@@ -623,6 +624,7 @@ async def create_model(body: ModelCreate):
         cache_write_input_cost_per_token=costs["cache_write_input_cost_per_token"],
         description=body.description,
         category=body.category,
+        context_length=body.context_length,
     )
     return m
 
@@ -636,6 +638,7 @@ class ModelPatch(BaseModel):
     cache_write_input_cost_per_token: float | None = None
     description: str | None = None
     category: str | None = None
+    context_length: int | None = None
     enabled: int | None = None
 
 

@@ -190,13 +190,25 @@ def test_strata_monitor_record_and_snapshot():
     strata_monitor.reset()
     strata_monitor.record_sample(
         "m", prompt_tokens=100, completion_tokens=50,
-        timings={"predicted_per_second": 24.0, "prompt_per_second": 2.7, "cache_n": 30},
+        timings={"predicted_per_second": 24.0, "prompt_per_second": 2.7},
         latency_ms=2000, n_ctx=13824)
     snap = strata_monitor.snapshot()
     assert snap["latest"]["decode_tps"] == 24.0
     assert snap["latest"]["context_pct"] == round(100 * 150 / 13824, 2)
-    assert snap["latest"]["cache_hit_tokens"] == 30
+    assert "cache_hit_tokens" not in snap["latest"]  # 引擎物理资源已移除
     assert snap["agg"]["requests"] == 1
+
+
+def test_strata_monitor_no_physical_resource_fields():
+    from gateway import strata_monitor
+
+    strata_monitor.reset()
+    strata_monitor.record_sample("m", prompt_tokens=10, completion_tokens=5,
+                                 timings=None, latency_ms=1000, n_ctx=100)
+    snap = strata_monitor.snapshot()
+    assert set(snap["latest"].keys()) == {
+        "ts", "model", "prompt_tokens", "completion_tokens", "context_used",
+        "context_pct", "n_ctx", "decode_tps", "prefill_tps"}
 
 
 def test_strata_decode_tps_fallback_from_latency():
@@ -212,7 +224,7 @@ def test_strata_status_endpoint(client):
     r = client.get("/admin/strata/status", headers=_basic())
     assert r.status_code == 200, r.text
     body = r.json()
-    assert {"upstreams", "reachable", "latest", "agg", "recent"} <= set(body.keys())
+    assert {"n_ctx", "latest", "agg", "recent"} <= set(body.keys())
 
 
 def test_parse_openai_response_captures_timings():

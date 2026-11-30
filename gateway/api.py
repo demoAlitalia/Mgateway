@@ -569,7 +569,7 @@ async def _nonstream_pipeline(
                     resolved, prompt_tokens=nresp.usage.prompt_tokens,
                     completion_tokens=nresp.usage.completion_tokens,
                     timings=nresp.timings, latency_ms=latency_ms,
-                    n_ctx=strata_monitor.n_ctx_for(provider["provider_id"]))
+                    n_ctx=mrow.get("context_length"))
         except Exception:
             pass
         observability.write_request_log(
@@ -806,7 +806,7 @@ async def _stream_pipeline(
                             strata_monitor.record_sample(
                                 resolved, prompt_tokens=p, completion_tokens=c,
                                 timings=None, latency_ms=latency_ms,
-                                n_ctx=strata_monitor.n_ctx_for(provider_id))
+                                n_ctx=mrow3.get("context_length"))
                     except Exception:
                         pass
                     if failure:

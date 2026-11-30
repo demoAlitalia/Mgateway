@@ -411,17 +411,18 @@ def create_model(
     description: str | None = None,
     display_name: str | None = None,
     category: str | None = None,
+    context_length: int | None = None,
 ) -> dict:
     db = get_db()
     # category=None means "inherit provider"; never clobber an explicit value.
     db.execute(
         "INSERT OR REPLACE INTO models (model_id, provider_id, upstream_model, display_name, max_tokens, "
         "input_cost_per_token, output_cost_per_token, cache_read_input_cost_per_token, "
-        "cache_write_input_cost_per_token, description, category, enabled, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+        "cache_write_input_cost_per_token, description, category, context_length, enabled, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
         (model_id, provider_id, upstream_model, display_name, max_tokens,
          input_cost_per_token, output_cost_per_token, cache_read_input_cost_per_token,
-         cache_write_input_cost_per_token, description, category, now_iso()),
+         cache_write_input_cost_per_token, description, category, context_length, now_iso()),
     )
     return db.one("SELECT * FROM models WHERE model_id = ?", (model_id,))
 
