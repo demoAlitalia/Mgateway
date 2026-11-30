@@ -79,7 +79,7 @@ export BODY="$(awk -v v="$VERSION" '
   found && /^## \[/ && !($0 ~ "^## \\[" v "\\]") {exit}
 ' CHANGELOG.md)"
 
-create_payload=$(python - <<PY
+create_payload=$(.venv/bin/python - <<PY
 import json, os
 print(json.dumps({
     "tag_name": os.environ["TAG"],
@@ -95,7 +95,7 @@ RELEASE_JSON="$(curl -sS -X POST "$API/releases" \
   -H "Authorization: Bearer ${GITHUB_TOKEN}" \
   -H "Accept: application/vnd.github+json" \
   -d "$create_payload")"
-UPLOAD_URL="$(printf '%s' "$RELEASE_JSON" | python -c "import sys,json;print(json.load(sys.stdin).get('upload_url','').split('{')[0])")"
+UPLOAD_URL="$(printf '%s' "$RELEASE_JSON" | .venv/bin/python -c "import sys,json;print(json.load(sys.stdin).get('upload_url','').split('{')[0])")"
 if [ -z "$UPLOAD_URL" ] || [ "$UPLOAD_URL" = "None" ]; then
   echo "failed to create release:" >&2
   printf '%s\n' "$RELEASE_JSON" >&2
