@@ -78,3 +78,6 @@ deploy/CREDENTIALS.md
 *.env
 !.env.example
 data/backups/
+deploy/*.env.sh
+deploy/laya.env.sh
+logs/
