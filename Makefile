@@ -33,7 +33,7 @@ ARCHIVE := mgateway-$(VERSION).tar.gz
 # Explicit release whitelist (never package the venv, data, logs or secrets).
 DIST_PATHS := gateway static laya deploy docs main.py pyproject.toml requirements.txt README.md CHANGELOG.md
 
-.PHONY: help venv install test run lint dist docker-build clean
+.PHONY: help venv install test run lint dist release docker-build clean
 
 help:
 	@echo "YanMen Unified Model Gateway"
@@ -80,6 +80,9 @@ lint: venv
 	else \
 		echo "laya/ not present - skipping its compileall check"; \
 	fi
+
+release:
+	@GITHUB_TOKEN="$${GITHUB_TOKEN:-}" "$(APP_DIR)/scripts/release.sh" $(filter-out $@,$(MAKECMDGOALS))
 
 dist:
 	@mkdir -p "$(DIST_DIR)"
