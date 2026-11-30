@@ -25,7 +25,7 @@ done
 
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n1)"
 [ -n "$VERSION" ] || { echo "cannot read version from pyproject.toml" >&2; exit 1; }
-TAG="v${VERSION}"
+export TAG="v${VERSION}"
 
 echo "== release ${TAG} =="
 
@@ -73,7 +73,7 @@ if [ -z "${GITHUB_TOKEN:-}" ]; then
 fi
 
 # release notes: the CHANGELOG section for this version
-BODY="$(awk -v v="$VERSION" '
+export BODY="$(awk -v v="$VERSION" '
   $0 ~ "^## \\[" v "\\]" {found=1}
   found {print}
   found && /^## \[/ && !($0 ~ "^## \\[" v "\\]") {exit}
